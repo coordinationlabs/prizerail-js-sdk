@@ -4,11 +4,13 @@ import {
   type EntrantRow,
   readChain,
   readEntrants,
+  summary,
   verifyProof,
   winnerHash,
 } from "./verify-draw.mjs";
 
 export type { ChainRecord, Check, EntrantRow };
+export { summary };
 
 /**
  * A draw's proof, `prizerail-draw-proof/3`. The fields the SDK reads are

@@ -41,6 +41,11 @@ export type ChainRecord = {
  * Checks a proof. Pass readChain's result as `chain` to check the onchain
  * record as well. Without it, a note says it wasn't looked up.
  */
+/**
+ * One line on how a run went, with the counts: "All 16 checks passed.", or
+ * "2 of 16 checks failed.". Notes are counted apart.
+ */
+export function summary(checks: Check[]): string;
 export function verifyProof(
   proof: unknown,
   entrants?: EntrantRow[],

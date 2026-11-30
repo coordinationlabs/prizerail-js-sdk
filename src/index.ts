@@ -31,6 +31,7 @@ export {
   type Check,
   type DrawProof,
   type EntrantRow,
+  summary,
   type VerifyOptions,
   type VerifyResult,
   verifyDraw,
