@@ -75,7 +75,7 @@ Proof: {proof link}
 
 ## Verify a draw
 
-Whenever asked to verify, audit or double-check a draw, first work out whether you can run the check where you are. It needs a shell with Node.js 18 or later that can reach `www.prizerail.com` and a public Base endpoint. A terminal or a coding agent has that. A chat assistant usually doesn't: its code sandbox has no internet, even when the assistant itself can browse. Browsing isn't a substitute, because the check hashes every entrant.
+Whenever asked to verify, audit or double-check a draw, first work out whether you can run the check where you are. It needs a shell with Node.js 18 or later that can reach `www.prizerail.com` and a public Base endpoint. A terminal or a coding agent has that. A chat assistant often doesn't: its code sandbox has no internet, even when the assistant itself can browse. Some can turn network access on when a command needs it, so try before you decide (see "If you can't run it"). Browsing isn't a substitute, because the check hashes every entrant.
 
 ### If you can run it
 
@@ -109,7 +109,9 @@ To cross-check with a library instead, viem's `keccak256(encodeAbiParameters(...
 
 ### If you can't run it
 
-If the commands fail because your sandbox can't reach the internet (a hostname that won't resolve, a connection refused) or you have nowhere to run code, stop there. Don't try to verify the draw another way, and don't present anything you read as a verification. Comparing the proof, the entrant list and a block explorer by eye checks nothing: the values only mean something once they're hashed. Answer briefly, in the user's language:
+A failed download isn't the end. Many assistants run code in a restricted terminal first and can run it again with network access: by asking the user for permission, or by retrying the command with the network allowed. If the commands fail because a hostname won't resolve or a connection is refused, try that before anything else, and run the two commands again. One failed attempt in a restricted terminal doesn't mean you can't run the check.
+
+Only when you have no way to get network access, or nowhere to run code at all, stop there. Don't try to verify the draw another way, and don't present anything you read as a verification. Comparing the proof, the entrant list and a block explorer by eye checks nothing: the values only mean something once they're hashed. Answer briefly, in the user's language:
 
 1. Say that you can't run the check here, and make clear the limit is yours, not Prizerail's. The place your code runs has no internet access, or you can't run code at all. Don't give the raw error as the reason: "couldn't resolve www.prizerail.com" or "the site didn't respond" reads as if the site were down, and it isn't the cause. For example: "I can't run this check in this chat. The sandbox my code runs in has no internet access, so it can't download the script or the entrant list. That's a limit of this chat. It doesn't mean anything is wrong with prizerail.com." Add that the site is up only if you fetched something from `www.prizerail.com` yourself in this conversation, such as the proof. Reading this file doesn't count, since it's also served from other places. If you reached nothing on the site, say nothing about whether it's up.
 2. Give the two ways that work:
