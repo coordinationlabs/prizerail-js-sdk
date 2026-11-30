@@ -8,13 +8,14 @@ import { show } from "./verify-draw.mjs";
 const USAGE = `prizerail ${VERSION}
 
 Usage:
-  prizerail verify <proof.json link or file> [entrants link or file]
-  prizerail verify <campaign slug> <drawing id> [--site https://www.prizerail.com]
+  prizerail verify <proof.json link or file> [entrants link or file] [--rpc <your Base endpoint>]
+  prizerail verify <campaign slug> <drawing id> [--site https://www.prizerail.com] [--rpc <your Base endpoint>]
   prizerail check <campaign slug> [--draw] [--site https://www.prizerail.com]
 
 verify checks a draw from its public proof: the locked entrant list, the
-random value, and every winner and prize. Exits 0 when every check passes, 1
-when one fails, and 2 when the proof can't be read.
+random value, every winner and prize, and the draw's record on Base, read
+from public endpoints or from --rpc. Exits 0 when every check passes, 1 when
+one fails, and 2 when the proof can't be read.
 
 check reads a campaign with PRIZERAIL_API_KEY and checks the integration:
 the key and its environment, the campaign and its open drawing, and the
@@ -55,6 +56,12 @@ async function main(argv: string[]): Promise<number> {
     console.log(USAGE);
     return 2;
   }
+  const rpcAt = args.indexOf("--rpc");
+  const rpc = rpcAt === -1 ? undefined : args.splice(rpcAt, 2)[1];
+  if (rpcAt !== -1 && !rpc) {
+    console.log(USAGE);
+    return 2;
+  }
   const drawAt = args.indexOf("--draw");
   const draw = drawAt !== -1;
   if (draw) args.splice(drawAt, 1);
@@ -87,7 +94,9 @@ async function main(argv: string[]): Promise<number> {
   }
   // A link or any file on disk is a proof. Anything else is a campaign slug.
   const looksLikeProof = /^https?:\/\//.test(a) || existsSync(a);
-  if (looksLikeProof) return print(await verifyDraw(a, { entrants: b }));
+  if (looksLikeProof) {
+    return print(await verifyDraw(a, { entrants: b, rpc }));
+  }
   if (!b) {
     console.log(USAGE);
     return 2;
@@ -97,7 +106,7 @@ async function main(argv: string[]): Promise<number> {
     siteUrl: site,
     apiKey: process.env.PRIZERAIL_API_KEY,
   }).campaign(a);
-  return print(await campaign.drawings.verify(b));
+  return print(await campaign.drawings.verify(b, { rpc }));
 }
 
 // exitCode rather than exit(), so a long report piped to a file isn't cut off.

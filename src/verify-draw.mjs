@@ -48,6 +48,17 @@
  * (entropy.revealedAt). Both are required, as UTC times like
  * 2026-11-05T00:00:00.000Z.
  *
+ * For a draw whose random value came from Pyth, it then reads the chain
+ * itself: the two transactions the proof names, from public Base endpoints
+ * that need no key. It checks that the Prizerail contract recorded the
+ * list's root and the prize table when it asked Pyth, that Pyth Entropy
+ * delivered the random value in a later block, and that the contract worked
+ * out the same prizes. The contract and Pyth addresses are fixed in this
+ * file, so a proof can't name its own. Two endpoints are read and have to
+ * agree. To use an endpoint of your own instead:
+ *
+ *   node verify-draw.mjs <proof.json> --rpc https://your-base-endpoint
+ *
  * The list comes from the proof's entrantList.url, in pages, or a file:
  *
  *   node verify-draw.mjs <proof.json> [entrants.json file or link]
@@ -444,15 +455,18 @@ export const show = value => {
 /** A number for arithmetic, or NaN for anything else, so a sum never throws. */
 const num = value => (typeof value === "number" ? value : Number.NaN);
 
-/**
- * Every check on a proof, as { ok, label, detail? }. `ok` is true, false, or
- * null for something worth knowing that the math can't settle.
- */
 /** The draw contract's limits. */
 const MAX_TIERS = 16;
 const MAX_WINNERS = 500;
 
-export function verifyProof(proof, entrants) {
+/**
+ * Every check on a proof, as { ok, label, detail? }. `ok` is true, false, or
+ * null for something worth knowing that the math can't settle. `chain` is
+ * what readChain found onchain. Without it the onchain record isn't checked,
+ * and a note says so.
+ */
+
+export function verifyProof(proof, entrants, chain) {
   const checks = [];
   const check = (ok, label, detail) => checks.push({ ok, label, detail });
 
@@ -605,11 +619,17 @@ export function verifyProof(proof, entrants) {
       "made by Prizerail in a test environment, so it can't be checked independently"
     );
   } else {
-    check(
-      null,
-      `Random value source: ${show(provider)}${requestId ? ` request ${show(requestId)}` : ""}`,
-      "this script doesn't look up the request onchain yet; check it on the chain's explorer"
-    );
+    try {
+      checkChain(proof, chain, check, provider, requestId);
+    } catch (error) {
+      // An endpoint's answer is as untrusted as the proof: one this script
+      // can't read is a failed check, not a crash.
+      check(
+        false,
+        "Onchain: the record is readable",
+        error instanceof Error ? error.message : String(error)
+      );
+    }
   }
   return checks;
 }
@@ -813,6 +833,436 @@ function checkEntrants(proof, entrants, check, results, picksCheckable) {
   }
 }
 
+/* ---------- The onchain record ---------- */
+
+/**
+ * Where draws run. The contract and Pyth Entropy addresses are fixed here,
+ * so a proof can't point at a contract of its own. Compare them with
+ * https://docs.prizerail.com/verification/verify-a-draw. The endpoints are
+ * public and need no key. They're tried in order until two answer.
+ */
+const CHAINS = {
+  base: {
+    name: "Base",
+    chainId: 8453,
+    contracts: ["0xa3ae747d1de8f26243ca979c1bd0e28779fbeb48"],
+    entropy: "0x6e7d74fa7d5c90fef9f0512987605a6d546181bb",
+    rpcs: [
+      "https://mainnet.base.org",
+      "https://base-rpc.publicnode.com",
+      "https://base.drpc.org",
+      "https://1rpc.io/base",
+      "https://base.gateway.tenderly.co",
+    ],
+  },
+  "base-sepolia": {
+    name: "Base Sepolia",
+    chainId: 84532,
+    // A test network: draws on it are test draws, and earlier test
+    // contracts aren't listed, so an unknown one is a note, not a failure.
+    test: true,
+    contracts: ["0xa1f3efa58b292071a4e4cf677e366b4ad68f5434"],
+    entropy: "0x41c9e39574f40ad34c79f1c99b66a45efb830d4c",
+    rpcs: [
+      "https://sepolia.base.org",
+      "https://base-sepolia-rpc.publicnode.com",
+      "https://base-sepolia.drpc.org",
+    ],
+  },
+};
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const topic = signature => keccak256(enc.encode(signature));
+const REQUESTED =
+  "DrawingRequested(bytes32,uint64,uint64,(uint256[],uint32[]),(bytes32,uint64,uint64),uint32";
+/** The first contract's event, then the one that also records repeat winners. */
+const REQUESTED_TOPICS = [topic(`${REQUESTED})`), topic(`${REQUESTED},bool)`)];
+const FULFILLED_TOPIC = topic(
+  "DrawingFulfilled(bytes32,uint64,uint64,bytes32,bytes32,uint8[],uint256[])"
+);
+/** The contract's amounts are USDC base units: a cent is 10,000 of them. */
+const UNITS_PER_CENT = 10_000n;
+
+const toHex = bytes =>
+  `0x${[...bytes].map(b => b.toString(16).padStart(2, "0")).join("")}`;
+
+/** What the proof says about its onchain record, or the reason it can't be read. */
+function chainInputs(proof) {
+  const c = proof.entropy?.chain;
+  if (!isObject(c)) return { missing: true };
+  const chain =
+    typeof c.network === "string" && Object.hasOwn(CHAINS, c.network)
+      ? CHAINS[c.network]
+      : null;
+  const problems = [
+    chain
+      ? ""
+      : `entropy.chain.network is ${show(c.network)}, not ${Object.keys(CHAINS).join(" or ")}`,
+    typeof c.contract === "string" && ADDRESS.test(c.contract)
+      ? ""
+      : "entropy.chain.contract isn't an address",
+    typeof c.requestTx === "string" && HASH.test(c.requestTx)
+      ? ""
+      : "entropy.chain.requestTx isn't a transaction hash",
+    typeof c.fulfilTx === "string" && HASH.test(c.fulfilTx)
+      ? ""
+      : "entropy.chain.fulfilTx isn't a transaction hash",
+    typeof c.sequenceNumber === "string" && /^\d{1,20}$/.test(c.sequenceNumber)
+      ? ""
+      : "entropy.chain.sequenceNumber isn't a whole number",
+  ].filter(Boolean);
+  if (problems.length > 0) return { problem: problems.join(", ") };
+  return {
+    chain,
+    contract: c.contract.toLowerCase(),
+    requestTx: c.requestTx.toLowerCase(),
+    fulfilTx: c.fulfilTx.toLowerCase(),
+    sequence: BigInt(c.sequenceNumber),
+  };
+}
+
+/**
+ * A draw's onchain record, for verifyProof: the proof's request and reveal
+ * transactions as up to two endpoints report them. Only the endpoints fixed
+ * in this file are asked, or `rpc` if you pass your own, never a link from
+ * the proof. Returns undefined when the proof has nothing to look up, and
+ * never throws: an endpoint that fails is listed in `errors`.
+ * `options` can carry the `fetch` to use and a per-request `timeoutMs`.
+ */
+export async function readChain(
+  proof,
+  { fetch = globalThis.fetch, timeoutMs = 10_000, rpc } = {}
+) {
+  if (!isObject(proof) || proof.entropy?.provider === "mock") return undefined;
+  const inputs = chainInputs(proof);
+  if (!inputs.chain) return undefined;
+  const call = async (url, method, params) => {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const body = await response.json();
+    if (!isObject(body) || body.error || body.result === undefined) {
+      throw new Error(show(body?.error?.message ?? "no result"));
+    }
+    return body.result;
+  };
+  const lower = value => {
+    if (typeof value !== "string") throw new Error("a malformed answer");
+    return value.toLowerCase();
+  };
+  // One transaction as an endpoint reports it, or null if it has none.
+  const read = async (url, hash) => {
+    const receipt = await call(url, "eth_getTransactionReceipt", [hash]);
+    if (receipt === null) return null;
+    if (!isObject(receipt) || !Array.isArray(receipt.logs)) {
+      throw new Error("a malformed answer");
+    }
+    const block = await call(url, "eth_getBlockByNumber", [
+      lower(receipt.blockNumber),
+      false,
+    ]);
+    if (!isObject(block) || lower(block.hash) !== lower(receipt.blockHash)) {
+      throw new Error("a block that doesn't match its transaction");
+    }
+    return {
+      succeeded: lower(receipt.status) === "0x1",
+      block: Number(BigInt(lower(receipt.blockNumber))),
+      blockHash: lower(receipt.blockHash),
+      time: Number(BigInt(lower(block.timestamp))),
+      logs: receipt.logs.map(log => ({
+        address: lower(log.address),
+        topics: log.topics.map(lower),
+        data: lower(log.data),
+      })),
+    };
+  };
+  const reads = [];
+  const errors = [];
+  for (const url of rpc ? [rpc] : inputs.chain.rpcs) {
+    if (reads.length === 2) break;
+    let host = "your endpoint";
+    try {
+      host = new URL(url).host;
+      if (!/^https?:\/\//.test(url)) throw new Error("not an http link");
+      const id = Number(BigInt(lower(await call(url, "eth_chainId", []))));
+      if (id !== inputs.chain.chainId) {
+        throw new Error(`serves chain ${id}, not ${inputs.chain.name}`);
+      }
+      const [request, reveal] = await Promise.all([
+        read(url, inputs.requestTx),
+        read(url, inputs.fulfilTx),
+      ]);
+      if (request === null || reveal === null) {
+        throw new Error(
+          `has no ${request === null ? "request" : "reveal"} transaction with the proof's hash`
+        );
+      }
+      reads.push({ source: host, request, reveal });
+    } catch (error) {
+      errors.push(
+        `${host}: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+  return { reads, errors };
+}
+
+/** An event's data as 32-byte words. */
+function eventWords(data) {
+  if (typeof data !== "string" || !/^0x([0-9a-f]{64})*$/.test(data)) {
+    throw new Error("an event's data isn't whole 32-byte words");
+  }
+  const words = [];
+  for (let i = 2; i < data.length; i += 64) {
+    words.push(BigInt(`0x${data.slice(i, i + 64)}`));
+  }
+  return words;
+}
+
+const wordAt = (words, i) => {
+  if (!Number.isInteger(i) || i < 0 || i >= words.length) {
+    throw new Error("an event's data is shorter than its own layout");
+  }
+  return words[i];
+};
+
+/** How many words a byte offset stored at word `i` is, counted from `base`. */
+const offsetAt = (words, base, i) => {
+  const offset = wordAt(words, i);
+  if (offset % 32n !== 0n || offset > BigInt(words.length * 32)) {
+    throw new Error("an event's data has a bad offset");
+  }
+  return base + Number(offset / 32n);
+};
+
+/** The array whose offset, counted from word `base`, is stored at word `i`. */
+function arrayAt(words, base, i) {
+  const start = offsetAt(words, base, i);
+  const length = wordAt(words, start);
+  if (length > BigInt(words.length)) {
+    throw new Error("an event's data has an array longer than itself");
+  }
+  return Array.from({ length: Number(length) }, (_, n) =>
+    wordAt(words, start + 1 + n)
+  );
+}
+
+const when = seconds => new Date(seconds * 1000).toISOString();
+
+/**
+ * The onchain checks, from what readChain found. Every label starts with
+ * "Onchain" or "Random value source", so a page can group them.
+ */
+function checkChain(proof, record, check, provider, requestId) {
+  const source = `Random value source: ${show(provider)}${requestId ? ` request ${show(requestId)}` : ""}`;
+  const inputs = chainInputs(proof);
+  if (inputs.missing) {
+    check(
+      null,
+      source,
+      "the proof names no chain transactions, so nothing was checked onchain"
+    );
+    return;
+  }
+  if (inputs.problem) {
+    check(false, "Onchain: the proof names its transactions", inputs.problem);
+    return;
+  }
+  const { chain, contract, sequence } = inputs;
+  if (!isObject(record) || !Array.isArray(record.reads)) {
+    check(
+      null,
+      source,
+      `the onchain record wasn't looked up. Run this script with a network connection, or check the transactions on ${chain.name}'s explorer`
+    );
+    return;
+  }
+  const errors = Array.isArray(record.errors) ? record.errors.map(show) : [];
+  if (record.reads.length === 0) {
+    // An endpoint that answered and has no such transaction is evidence.
+    // One that couldn't be reached isn't.
+    const absent = errors.some(e => e.includes("transaction with the proof"));
+    check(
+      absent ? false : null,
+      absent
+        ? `Onchain: the proof's transactions are on ${chain.name}`
+        : source,
+      absent
+        ? errors.join(". ")
+        : `no ${chain.name} endpoint answered, so the onchain record wasn't checked (${errors.join(". ") || "none tried"}). Pass --rpc with an endpoint of your own`
+    );
+    return;
+  }
+  const [first, second] = record.reads;
+  const same = (a, b) =>
+    JSON.stringify([a.request, a.reveal]) ===
+    JSON.stringify([b.request, b.reveal]);
+  if (second && !same(first, second)) {
+    check(
+      false,
+      `Onchain: ${show(first.source)} and ${show(second.source)} agree on the record`,
+      "the two endpoints report different transactions, so neither was used"
+    );
+    return;
+  }
+  check(
+    true,
+    second
+      ? `Onchain: record read from ${show(first.source)} and ${show(second.source)}, which agree`
+      : `Onchain: record read from ${show(first.source)}`,
+    second ? undefined : "no second endpoint answered to compare it with"
+  );
+  const known = chain.contracts.includes(contract);
+  check(
+    known ? true : chain.test ? null : false,
+    `Onchain: the draw ran on Prizerail's ${chain.name} contract, ${contract}`,
+    known
+      ? undefined
+      : `this script doesn't list that contract${chain.test ? ". Test contracts change, so check it yourself" : ""}`
+  );
+
+  const { request, reveal } = first;
+  const { entrantList, prizeTable } = proof;
+  const indexed = [
+    toHex(campaignIdBytes32(proof.campaign.id)),
+    toHex(word(proof.drawing.number)),
+    toHex(word(sequence)),
+  ];
+  const find = (tx, topics) =>
+    tx.logs.find(
+      log =>
+        log.address === contract &&
+        topics.includes(log.topics[0]) &&
+        indexed.every((value, i) => log.topics[i + 1] === value)
+    );
+  // Pyth's own contract logs each request and each reveal, naming who asked
+  // and the request's number.
+  const padded = `0x${"0".repeat(24)}${contract.slice(2)}`;
+  const pyth = tx =>
+    tx.logs.some(
+      log =>
+        log.address === chain.entropy &&
+        log.topics.includes(padded) &&
+        log.topics.includes(indexed[2])
+    );
+  const equal = (got, want, name) =>
+    Number.isInteger(want) && got === BigInt(want)
+      ? ""
+      : `${name} is ${got} onchain`;
+
+  const requested = find(request, REQUESTED_TOPICS);
+  const lockLabel = `Onchain: the contract recorded the list's root in block ${request.block.toLocaleString("en-US")}, at ${when(request.time)}`;
+  if (!request.succeeded || !requested) {
+    check(
+      false,
+      lockLabel,
+      request.succeeded
+        ? "the request transaction has no DrawingRequested event from the contract for this campaign, draw number and request"
+        : "the request transaction failed"
+    );
+    return;
+  }
+  const asked = eventWords(requested.data);
+  const repeats = requested.topics[0] === REQUESTED_TOPICS[1];
+  const repeat = entrantList?.repeatWinners === true;
+  const root = `0x${wordAt(asked, 1).toString(16).padStart(64, "0")}`;
+  const lockProblems = [
+    root === String(entrantList?.root).toLowerCase()
+      ? ""
+      : `the root onchain is ${root}`,
+    equal(wordAt(asked, 2), entrantList?.count, "the entrant count"),
+    equal(wordAt(asked, 3), entrantList?.totalWeight, "the total weight"),
+    equal(
+      wordAt(asked, 4),
+      entrantList?.winnersRequested,
+      "the number of winners"
+    ),
+    (repeats ? wordAt(asked, 5) === 1n : false) === repeat
+      ? ""
+      : `repeat winners are ${repeat ? "off" : "on"} onchain`,
+    pyth(request) ? "" : "Pyth Entropy logged no request from the contract",
+  ].filter(Boolean);
+  check(
+    lockProblems.length === 0,
+    lockLabel,
+    lockProblems.join(", ") || undefined
+  );
+
+  const table = offsetAt(asked, 0, 0);
+  const amounts = arrayAt(asked, table, table);
+  const thresholds = arrayAt(asked, table, table + 1);
+  let running = 0n;
+  const tableOk =
+    amounts.length === prizeTable.tiers.length &&
+    thresholds.length === prizeTable.tiers.length &&
+    prizeTable.tiers.every((tier, i) => {
+      running += BigInt(tier.weight);
+      return (
+        amounts[i] === BigInt(tier.amountCents) * UNITS_PER_CENT &&
+        thresholds[i] === running
+      );
+    });
+  check(
+    tableOk,
+    "Onchain: the prize table was recorded with it",
+    tableOk ? undefined : "the tiers onchain aren't the proof's"
+  );
+
+  const fulfilled = find(reveal, [FULFILLED_TOPIC]);
+  const revealLabel = `Onchain: Pyth Entropy delivered the random value in block ${reveal.block.toLocaleString("en-US")}, at ${when(reveal.time)}`;
+  if (!reveal.succeeded || !fulfilled) {
+    check(
+      false,
+      revealLabel,
+      reveal.succeeded
+        ? "the reveal transaction has no DrawingFulfilled event from the contract for this campaign, draw number and request"
+        : "the reveal transaction failed"
+    );
+    return;
+  }
+  const answered = eventWords(fulfilled.data);
+  const hex = i => `0x${wordAt(answered, i).toString(16).padStart(64, "0")}`;
+  const revealProblems = [
+    hex(0) === String(proof.entropy?.value).toLowerCase()
+      ? ""
+      : `the random value onchain is ${hex(0)}`,
+    hex(1) === root ? "" : "the reveal names a different list root",
+    pyth(reveal) ? "" : "Pyth Entropy logged no reveal to the contract",
+  ].filter(Boolean);
+  check(
+    revealProblems.length === 0,
+    revealLabel,
+    revealProblems.join(", ") || undefined
+  );
+  const gap = reveal.block - request.block;
+  check(
+    gap > 0,
+    "Onchain: the list's root was recorded before the random value existed",
+    gap > 0
+      ? `${gap.toLocaleString("en-US")} block${gap === 1 ? "" : "s"} earlier`
+      : "the random value wasn't delivered in a later block"
+  );
+
+  const paid = arrayAt(answered, 0, 3);
+  const prizesOk =
+    paid.length === proof.results.length &&
+    proof.results.every(
+      r =>
+        Number.isInteger(r.position) &&
+        Number.isInteger(r.amountCents) &&
+        paid[r.position] === BigInt(r.amountCents) * UNITS_PER_CENT
+    );
+  check(
+    prizesOk,
+    `Onchain: the contract worked out the same ${paid.length === 1 ? "prize" : `${paid.length.toLocaleString("en-US")} prizes`}`,
+    prizesOk ? undefined : "the prizes onchain aren't the proof's"
+  );
+}
+
 /**
  * Reads JSON from a link or a file. Links use `fetch` (the global one by
  * default) and give up after `timeoutMs`.
@@ -900,10 +1350,13 @@ export async function readEntrants(source, options = {}) {
 }
 
 async function main() {
-  const source = process.argv[2];
-  if (!source) {
+  const args = process.argv.slice(2);
+  const flag = args.indexOf("--rpc");
+  const rpc = flag === -1 ? undefined : args.splice(flag, 2)[1];
+  const [source, list] = args;
+  if (!source || (flag !== -1 && !rpc)) {
     console.log(
-      "Usage: node verify-draw.mjs <proof.json file or link> [entrants.json file or link]"
+      "Usage: node verify-draw.mjs <proof.json file or link> [entrants.json file or link] [--rpc <your Base endpoint>]"
     );
     process.exit(2);
   }
@@ -912,7 +1365,7 @@ async function main() {
   if (proof?.entrantList) {
     const listUrl = proof.entrantList.url;
     const listSource =
-      process.argv[3] ??
+      list ??
       (/^https?:\/\//.test(source) && typeof listUrl === "string"
         ? new URL(listUrl, source).href
         : undefined);
@@ -921,7 +1374,7 @@ async function main() {
   console.log(
     `\n${show(proof?.campaign?.name ?? "Unnamed campaign")}, draw of ${show(proof?.drawing?.drawAt ?? "an unknown time")} (${show(proof?.drawing?.id ?? "no draw ID")})\n`
   );
-  const checks = verifyProof(proof, entrants);
+  const checks = verifyProof(proof, entrants, await readChain(proof, { rpc }));
   for (const { ok, label, detail } of checks) {
     const mark = ok === true ? "✓" : ok === false ? "✗" : "i";
     console.log(`${mark} ${label}${detail ? `\n    ${detail}` : ""}`);

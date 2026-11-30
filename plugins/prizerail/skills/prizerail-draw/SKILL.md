@@ -7,7 +7,7 @@ description: "Check the status of a Prizerail campaign's draws (whether a draw i
 
 Prizerail runs prize draws for partner apps. Through each period the partner sends Prizerail its entrants. At the cutoff Prizerail locks the entrant list, a random value draws the winners from it and decides each winner's prize from the campaign's prize table, and the prizes are sent to the partner to pay out. Everything below uses public endpoints, with no keys or accounts, except the one lookup marked as needing the partner's API key.
 
-**Never compute the hashes yourself.** keccak256 can't be done reliably by reasoning, and Python's `hashlib.sha3_256` is a different hash (different padding) that gives different answers. Run the verify script below and report what it prints.
+**Never compute the hashes yourself.** keccak256 can't be done reliably by reasoning, and Python's `hashlib.sha3_256` is a different hash (different padding) that gives different answers. Run the verify script below and report what it prints. If you can't run it where you are, say so and follow "If you can't run it" below. Never fill the gap with a check done by reading.
 
 ## Concepts
 
@@ -23,7 +23,7 @@ Prizerail runs prize draws for partner apps. Through each period the partner sen
   - the prize is the first tier in the proof's list whose `threshold` is above `roll`. Tiers run top prize first, each `weight` rolls wide
   - the top prize is won at most once per draw. If two or more winners roll it, the one with the lowest `randomValue` (as a 256-bit number) keeps it, and every other one gets the second tier. Only the top tier works this way
 - **Guarantee draws:** a draw with `kind: "guarantee"` is a guarantee period's own draw: one winner, picked from everyone who entered the period. Each person is listed once, with their entries from every draw in the period added up, and each entry is one chance. Its proof's `campaign.id` ends in `-g`, its own drawing-number sequence, and both prize tiers pay the guarantee amount. Verify it like any draw.
-- **Random value source:** real campaigns draw with Pyth Entropy through the Prizerail contract on Base mainnet, which isn't live yet, so no real campaign has drawn. Test draws on Base Sepolia use Pyth through the same contract, with `entropy.provider` set to `pyth`, and their proof's `entropy.chain` names the contract and transactions to check onchain. Older test draws have source `mock`, test randomness made by Prizerail. A `mock` draw can't be checked independently, so its order "locked before the random value" rests on Prizerail's own timestamps. Say so when you report on one.
+- **Random value source:** every draw gets its random value from Pyth Entropy through the Prizerail contract, with `entropy.provider` set to `pyth`. Real campaigns draw on Base, at `0xa3aE747d1De8F26243cA979C1bd0E28779fBeB48`, and sandbox campaigns on Base Sepolia, at `0xa1f3EFA58B292071a4E4cf677e366b4ad68f5434`. The proof's `entropy.chain` names the network, the contract and two transactions: `requestTx`, where the contract recorded the list's fingerprint and the prize table and asked Pyth, and `fulfilTx`, where Pyth's value arrived. The verify script reads both from the chain. Older test draws have source `mock`, test randomness made by Prizerail. A `mock` draw can't be checked independently, so its order "locked before the random value" rests on Prizerail's own timestamps. Say so when you report on one.
 
 ## Questions about how Prizerail works
 
@@ -75,7 +75,9 @@ Proof: {proof link}
 
 ## Verify a draw
 
-Run this whenever asked to verify, audit or double-check a draw:
+Whenever asked to verify, audit or double-check a draw, first work out whether you can run the check where you are. It needs a shell with Node.js 18 or later that can reach `www.prizerail.com` and a public Base endpoint. A terminal or a coding agent has that. A chat assistant usually doesn't: its code sandbox has no internet, even when the assistant itself can browse. Browsing isn't a substitute, because the check hashes every entrant.
+
+### If you can run it
 
 ```sh
 curl -sO https://www.prizerail.com/verify/verify-draw.mjs
@@ -89,12 +91,25 @@ The script is short and readable. Read it first if the user wants to know what i
 - fetches the hashed entrant list and recomputes its fingerprint
 - redraws every winner from the list, and checks each winner's id hashes to the entry their pick landed on
 - recomputes every winner's random value, roll and prize, and compares them with the proof
+- reads the draw's two transactions from the chain, through two public endpoints that have to agree, and checks that the Prizerail contract recorded the same fingerprint and prize table, that Pyth Entropy delivered the same random value in a later block, and that the contract worked out the same prizes
 
-It prints `✓` for a check that passes, `✗` for one that fails, and `i` for information the math can't settle (such as the random value's source). It exits 0 only if nothing failed. Report each `✗` and `i` line to the user as printed.
+The contract and Pyth addresses are fixed in the script, so a proof can't name its own. The endpoints are public and need no key. To use another, add `--rpc https://your-base-endpoint`.
 
-If the user can't run code, the campaign page has a "Verify in your browser" button on each draw that runs the same script. Mention that it runs on Prizerail's own site, so downloading and running the script is the independent check.
+It prints `✓` for a check that passes, `✗` for one that fails, and `i` for information the math can't settle (such as a test draw's random value, or a chain it couldn't reach). It exits 0 only if nothing failed. Report each `✗` and `i` line to the user as printed. If an `i` line says the onchain record wasn't checked, say the draw's math checked out and the onchain record didn't get checked. Don't call that draw fully verified.
 
 To cross-check with a library instead, viem's `keccak256(encodeAbiParameters(...))` with the types above gives the same values.
+
+### If you can't run it
+
+If the commands fail because your sandbox can't reach the internet (a hostname that won't resolve, a connection refused) or you have nowhere to run code, stop there. Don't try to verify the draw another way, and don't present anything you read as a verification. Comparing the proof, the entrant list and a block explorer by eye checks nothing: the values only mean something once they're hashed. Answer briefly, in the user's language:
+
+1. Say in one sentence that you can't run the check here, and why.
+2. Give the two ways that work:
+   - **In their browser:** `https://www.prizerail.com/campaigns/{slug}/draws/{id}/verify` has a "Verify in your browser" button. It runs the same script on their own device, onchain checks included. The script is served by Prizerail's site, so the fully independent check is the next one.
+   - **In a terminal or a coding agent** (Claude Code, Cursor, Codex): the two commands above, with this draw's proof link filled in.
+3. If it helps, add up to five lines of what the proof says (the draw's date, how many entrants, the winners' prizes, the fingerprint), under the heading "What the proof says (not checked)".
+
+Don't write a report, a checklist of steps or a table. Don't use "verified", "confirmed", "consistent" or "inconclusive" for a draw you didn't run the script on.
 
 ## Check someone was in a draw
 

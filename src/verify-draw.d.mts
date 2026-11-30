@@ -11,7 +11,45 @@ export function show(value: unknown): string;
 export function keccak256(bytes: Uint8Array): string;
 export function winnerHash(winner: string): string;
 export function entrantsRoot(list: [string, number][]): string;
-export function verifyProof(proof: unknown, entrants?: EntrantRow[]): Check[];
+/** One transaction as an endpoint reported it. */
+export type ChainTransaction = {
+  succeeded: boolean;
+  block: number;
+  blockHash: string;
+  /** The block's time, in seconds. */
+  time: number;
+  logs: { address: string; topics: string[]; data: string }[];
+};
+/**
+ * A draw's onchain record: its request and reveal transactions from up to
+ * two endpoints, and each endpoint that failed, as "host: reason".
+ */
+export type ChainRecord = {
+  reads: {
+    source: string;
+    request: ChainTransaction;
+    reveal: ChainTransaction;
+  }[];
+  errors: string[];
+};
+/**
+ * Checks a proof. Pass readChain's result as `chain` to check the onchain
+ * record as well. Without it, a note says it wasn't looked up.
+ */
+export function verifyProof(
+  proof: unknown,
+  entrants?: EntrantRow[],
+  chain?: ChainRecord
+): Check[];
+/**
+ * Reads the proof's two transactions from public Base endpoints fixed in the
+ * script, or from `rpc`. Undefined when the proof has nothing to look up.
+ * Never throws.
+ */
+export function readChain(
+  proof: unknown,
+  options?: { fetch?: typeof fetch; timeoutMs?: number; rpc?: string }
+): Promise<ChainRecord | undefined>;
 export function readEntrants(
   source: string,
   options?: { fetch?: typeof fetch; timeoutMs?: number }

@@ -21,7 +21,7 @@ import type {
 } from "./types.js";
 import { type DrawProof, type VerifyResult, verifyDraw } from "./verify.js";
 
-export const VERSION = "1.5.1";
+export const VERSION = "1.6.0";
 
 const badPage = (detail: string) =>
   new PrizerailError(0, "invalid_response", `Paging stopped: ${detail}.`);
@@ -678,10 +678,21 @@ export class DrawingsClient {
     return this.campaign.http.getPublic<DrawProof>(this.proofUrl(id));
   }
 
-  /** Fetches the proof and entrant list and checks the draw. */
-  async verify(id: string): Promise<VerifyResult> {
+  /**
+   * Fetches the proof and entrant list and checks the draw, its record on
+   * Base included. `rpc` is a Base endpoint of your own for that part.
+   */
+  async verify(
+    id: string,
+    options: { rpc?: string } = {}
+  ): Promise<VerifyResult> {
     const proof = await this.proof(id);
     const { fetch, timeoutMs } = this.campaign.http.options;
-    return verifyDraw(proof, { proofUrl: this.proofUrl(id), fetch, timeoutMs });
+    return verifyDraw(proof, {
+      proofUrl: this.proofUrl(id),
+      fetch,
+      timeoutMs,
+      rpc: options.rpc,
+    });
   }
 }
