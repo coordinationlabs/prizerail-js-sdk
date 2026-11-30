@@ -8,13 +8,14 @@ import { show } from "./verify-draw.mjs";
 const USAGE = `prizerail ${VERSION}
 
 Usage:
-  prizerail verify <proof.json link or file> [entrants link or file]
-  prizerail verify <campaign slug> <drawing id> [--site https://www.prizerail.com]
-  prizerail check <campaign slug> [--draw] [--site https://www.prizerail.com]
+  prizerail verify <proof.json link or file> [entrants link or file] [--rpc <your Base endpoint>]
+  prizerail verify <campaign slug> <drawing id> [--site https://www.prizerail.com] [--rpc <your Base endpoint>]
+  prizerail check <campaign slug> [--draw] [--site https://www.prizerail.com] [--rpc <your Base Sepolia endpoint>]
 
 verify checks a draw from its public proof: the locked entrant list, the
-random value, and every winner and prize. Exits 0 when every check passes, 1
-when one fails, and 2 when the proof can't be read.
+random value, every winner and prize, and the draw's record on Base, read
+from public endpoints or from --rpc (Base Sepolia for a sandbox draw). Exits 0 when every check passes, 1 when
+one fails, and 2 when the proof can't be read.
 
 check reads a campaign with PRIZERAIL_API_KEY and checks the integration:
 the key and its environment, the campaign and its open drawing, and the
@@ -30,10 +31,11 @@ function printChecks(checks: Check[], passed: string) {
     console.log(`${mark} ${label}${detail ? `\n    ${detail}` : ""}`);
   }
   const failed = checks.filter(c => c.ok === false).length;
+  const notes = checks.filter(c => c.ok === null).length;
   console.log(
     failed
       ? `\n${failed} check${failed === 1 ? "" : "s"} failed.`
-      : `\n${passed}`
+      : `\n${passed}${notes ? ` Read the ${notes === 1 ? "i line" : `${notes} i lines`} above for what this run couldn't settle.` : ""}`
   );
   return failed ? 1 : 0;
 }
@@ -55,6 +57,14 @@ async function main(argv: string[]): Promise<number> {
     console.log(USAGE);
     return 2;
   }
+  const rpcAt = args.indexOf("--rpc");
+  const rpc = rpcAt === -1 ? undefined : args.splice(rpcAt, 2)[1];
+  // The endpoint has to be a link. verify reads the chain, and so does
+  // check --draw, which verifies the draw it just ran.
+  if (rpcAt !== -1 && !/^https?:\/\//.test(rpc ?? "")) {
+    console.log(USAGE);
+    return 2;
+  }
   const drawAt = args.indexOf("--draw");
   const draw = drawAt !== -1;
   if (draw) args.splice(drawAt, 1);
@@ -71,7 +81,7 @@ async function main(argv: string[]): Promise<number> {
     }
     const campaign = new Prizerail({ siteUrl: site, apiKey }).campaign(a);
     console.log(`\nChecking ${a} at ${campaign.prizerail.siteUrl}\n`);
-    const result = await checkCampaign(campaign, { draw });
+    const result = await checkCampaign(campaign, { draw, rpc });
     return printChecks(
       result.checks,
       draw
@@ -87,7 +97,9 @@ async function main(argv: string[]): Promise<number> {
   }
   // A link or any file on disk is a proof. Anything else is a campaign slug.
   const looksLikeProof = /^https?:\/\//.test(a) || existsSync(a);
-  if (looksLikeProof) return print(await verifyDraw(a, { entrants: b }));
+  if (looksLikeProof) {
+    return print(await verifyDraw(a, { entrants: b, rpc }));
+  }
   if (!b) {
     console.log(USAGE);
     return 2;
@@ -97,7 +109,7 @@ async function main(argv: string[]): Promise<number> {
     siteUrl: site,
     apiKey: process.env.PRIZERAIL_API_KEY,
   }).campaign(a);
-  return print(await campaign.drawings.verify(b));
+  return print(await campaign.drawings.verify(b, { rpc }));
 }
 
 // exitCode rather than exit(), so a long report piped to a file isn't cut off.

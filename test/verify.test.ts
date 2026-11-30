@@ -206,6 +206,47 @@ describe("verifyDraw", () => {
     );
     expect(urls).toEqual(["https://pr.test/list.json"]);
   });
+
+  /** A proof that names a Base draw's two transactions. */
+  const onchainProof = {
+    format: "prizerail-draw-proof/3",
+    campaign: { id: "c", name: "C" },
+    drawing: { id: "d", number: 1, drawAt: "2026-10-19T00:00:00Z" },
+    entropy: {
+      provider: "pyth",
+      chain: {
+        network: "base",
+        contract: "0xa3aE747d1De8F26243cA979C1bd0E28779fBeB48",
+        requestTx: `0x${"11".repeat(32)}`,
+        fulfilTx: `0x${"22".repeat(32)}`,
+        sequenceNumber: "7",
+      },
+    },
+  };
+
+  it("reads the chain from the script's own endpoints, with the fetch it's given", async () => {
+    const hosts = new Set<string>();
+    const fetch = (async (url: string, init?: RequestInit) => {
+      expect(init?.method).toBe("POST");
+      hosts.add(new URL(String(url)).host);
+      throw new Error("offline");
+    }) as unknown as typeof globalThis.fetch;
+    // An unreachable chain never throws: the checks carry on without it.
+    const result = await verifyDraw(onchainProof, { fetch });
+    expect(result.checks.length).toBeGreaterThan(0);
+    expect(hosts.has("mainnet.base.org")).toBe(true);
+    expect(hosts.size).toBeGreaterThan(1);
+  });
+
+  it("asks only the endpoint passed as rpc", async () => {
+    const urls = new Set<string>();
+    const fetch = (async (url: string) => {
+      urls.add(String(url));
+      throw new Error("offline");
+    }) as unknown as typeof globalThis.fetch;
+    await verifyDraw(onchainProof, { fetch, rpc: "https://rpc.test/key" });
+    expect([...urls]).toEqual(["https://rpc.test/key"]);
+  });
 });
 
 describe("verifyProof with repeat winners", () => {

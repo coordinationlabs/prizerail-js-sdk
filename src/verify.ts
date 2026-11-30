@@ -1,12 +1,14 @@
 import {
+  type ChainRecord,
   type Check,
   type EntrantRow,
+  readChain,
   readEntrants,
   verifyProof,
   winnerHash,
 } from "./verify-draw.mjs";
 
-export type { Check, EntrantRow };
+export type { ChainRecord, Check, EntrantRow };
 
 /**
  * A draw's proof, `prizerail-draw-proof/3`. The fields the SDK reads are
@@ -51,6 +53,14 @@ export type VerifyOptions = {
   fetch?: typeof fetch;
   /** Per request. Defaults to 30 seconds. */
   timeoutMs?: number;
+  /**
+   * An endpoint of your own for the onchain checks, on the draw's network:
+   * Base, or Base Sepolia for a sandbox draw. It's the only one asked, and
+   * the draw fails if it doesn't answer. By default the public endpoints
+   * listed in the verify script are asked, and two of them have to agree.
+   * If only one answers, a note says nothing was compared with it.
+   */
+  rpc?: string;
 };
 
 const isUrl = (s: string) => /^https?:\/\//.test(s);
@@ -72,8 +82,8 @@ async function readProof(
 }
 
 /**
- * Checks a draw from its proof alone: the entrant list's fingerprint, the
- * random value, and each winner and prize. `source` is the proof, or a link
+ * Checks a draw from its proof: the entrant list's fingerprint, the random
+ * value, each winner and prize, and the draw's record on Base. `source` is the proof, or a link
  * or file path to it. This is the same code as the public verify script.
  */
 export async function verifyDraw(
@@ -83,6 +93,7 @@ export async function verifyDraw(
     proofUrl,
     fetch: fetchImpl = globalThis.fetch,
     timeoutMs = 30_000,
+    rpc,
   }: VerifyOptions = {}
 ): Promise<VerifyResult> {
   const base = typeof source === "string" ? source : proofUrl;
@@ -106,9 +117,18 @@ export async function verifyDraw(
   if (listSource) {
     rows = await readEntrants(listSource, { fetch: fetchImpl, timeoutMs });
   }
+  // The draw's two transactions, from the endpoints fixed in the script. A
+  // chain that can't be reached is a note in the checks, not a failure. Each
+  // request gets 10 seconds at most, so a slow endpoint doesn't hold the
+  // rest up for long.
+  const chain = await readChain(proof, {
+    fetch: fetchImpl,
+    timeoutMs: Math.min(timeoutMs, 10_000),
+    rpc,
+  });
   let checks: Check[];
   try {
-    checks = verifyProof(proof, rows);
+    checks = verifyProof(proof, rows, chain);
   } catch (error) {
     // A proof missing a field the checks need is a failed draw, not a crash.
     checks = [

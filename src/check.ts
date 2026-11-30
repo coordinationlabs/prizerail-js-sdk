@@ -22,6 +22,8 @@ export type CheckResult = {
 export type CheckOptions = {
   /** Sandbox only: draw the open drawing now and verify it. */
   draw?: boolean;
+  /** With `draw`: a Base Sepolia endpoint of your own for the onchain checks. The draw fails if it doesn't answer. */
+  rpc?: string;
   /** Entrants to read from the open drawing before judging their ids. */
   sample?: number;
   /** For tests: the clock. */
@@ -526,7 +528,7 @@ async function checkRest(
   }
   let result: VerifyResult;
   try {
-    result = await campaign.drawings.verify(drawing.id);
+    result = await campaign.drawings.verify(drawing.id, { rpc: options.rpc });
   } catch (error) {
     // The entrant list is read page by page with no retries, so a blip
     // here is reported with the draw kept, not thrown over it. A bug is
@@ -543,11 +545,17 @@ async function checkRest(
     return done({ campaign: info, drawing });
   }
   const failed = result.checks.filter(c => c.ok === false);
+  // What the run couldn't settle, such as a chain no endpoint answered for.
+  // The test-network note is true of every sandbox draw, so it's left out.
+  const notes = result.checks
+    .filter(c => c.ok === null && !c.label.includes("test network"))
+    .map(c => `\n    Note: ${c.label}${c.detail ? `: ${c.detail}` : ""}`)
+    .join("");
   checks.push(
     failed.length === 0
       ? pass(
           "Its proof verifies",
-          `${campaign.drawings.proofUrl(drawing.id)}. Run \`npx prizerail verify ${campaign.slug} ${drawing.id}\` for every check.`
+          `${campaign.drawings.proofUrl(drawing.id)}. Run \`npx prizerail verify ${campaign.slug} ${drawing.id}\` for every check.${notes}`
         )
       : fail(
           "Its proof verifies",
