@@ -93,7 +93,7 @@ The script is short and readable. Read it first if the user wants to know what i
 - recomputes every winner's random value, roll and prize, and compares them with the proof
 - reads the draw's two transactions from the chain, through two public endpoints that have to agree, and checks that the Prizerail contract recorded the same fingerprint and prize table, that Pyth Entropy delivered the same random value in a later block, and that the contract worked out the same prizes
 
-The contract and Pyth addresses are fixed in the script, so a proof can't name its own. The endpoints are public and need no key. If one of them answers that it has no such transaction, the draw fails. If only one answers at all, an `i` line says nothing was compared with it. To use another, add `--rpc https://your-base-endpoint`.
+The contract and Pyth addresses are fixed in the script, so a proof can't name its own. The endpoints are public and need no key. If one of them answers that it has no such transaction, the draw fails, unless two others report it: public endpoints drop old history, so an old draw can be missing from one. If only one answers at all, an `i` line says nothing was compared with it. An endpoint passed with `--rpc` has to answer, or the draw fails. To use another, add `--rpc https://your-base-endpoint`.
 
 It prints `✓` for a check that passes, `✗` for one that fails, and `i` for information the math can't settle (such as a test draw's random value, or a chain it couldn't reach). It exits 0 only if nothing failed. Report each `✗` and `i` line to the user as printed. If an `i` line says the onchain record wasn't checked, say the draw's math checked out and the onchain record didn't get checked. Don't call that draw fully verified.
 

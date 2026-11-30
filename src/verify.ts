@@ -54,9 +54,11 @@ export type VerifyOptions = {
   /** Per request. Defaults to 30 seconds. */
   timeoutMs?: number;
   /**
-   * A Base endpoint of your own for the onchain checks. By default the
-   * public endpoints listed in the verify script are asked, and two of them
-   * have to agree.
+   * An endpoint of your own for the onchain checks, on the draw's network:
+   * Base, or Base Sepolia for a sandbox draw. It's the only one asked, and
+   * the draw fails if it doesn't answer. By default the public endpoints
+   * listed in the verify script are asked, and two of them have to agree.
+   * If only one answers, a note says nothing was compared with it.
    */
   rpc?: string;
 };

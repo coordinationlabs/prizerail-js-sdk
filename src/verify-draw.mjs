@@ -55,8 +55,9 @@
  * delivered the random value in a later block, and that the contract worked
  * out the same prizes. The contract and Pyth addresses are fixed in this
  * file, so a proof can't name its own. Two endpoints are read and have to
- * agree, and one that has no such transaction fails the draw. To use an
- * endpoint of your own instead:
+ * agree. If only one answers, an i line says nothing was compared with it,
+ * and an endpoint that has no such transaction fails the draw unless two
+ * others report it. To use an endpoint of your own instead:
  *
  *   node verify-draw.mjs <proof.json> --rpc https://your-base-endpoint
  *
@@ -856,7 +857,6 @@ const CHAINS = {
       "https://mainnet.base.org",
       "https://base-rpc.publicnode.com",
       "https://base.drpc.org",
-      "https://1rpc.io/base",
       "https://base.gateway.tenderly.co",
     ],
   },
@@ -934,7 +934,8 @@ function chainInputs(proof) {
  * in this file are asked, or `rpc` if you pass your own, never a link from
  * the proof. Returns undefined when the proof has nothing to look up, and
  * never throws: an endpoint that fails is listed in `errors`, and one that
- * answers but has no such transaction in `absent`, which fails the draw.
+ * answers but has no such transaction in `absent`, which fails the draw
+ * unless two others report it.
  * `options` can carry the `fetch` to use and a per-request `timeoutMs`. An
  * endpoint that has no such transaction is asked once more after `retryMs`
  * (3 seconds by default), since one can be a moment behind a draw that only
@@ -992,16 +993,20 @@ export async function readChain(proof, options) {
     if (hash(receipt.transactionHash) !== tx) {
       throw new Error("a different transaction from the one asked for");
     }
-    const block = await call(url, "eth_getBlockByNumber", [
-      lower(receipt.blockNumber),
-      false,
-    ]);
-    if (!isObject(block) || hash(block.hash) !== hash(receipt.blockHash)) {
-      throw new Error("a block that doesn't match its transaction");
-    }
-    const time = quantity(block.timestamp);
-    // Seconds that a date can hold.
-    if (time > 8.64e12) throw new Error("a malformed answer");
+    // The block's time only goes in a label. An endpoint that has dropped
+    // old blocks still has the receipt, so it reads without one.
+    let time = null;
+    try {
+      const block = await call(url, "eth_getBlockByNumber", [
+        lower(receipt.blockNumber),
+        false,
+      ]);
+      const seconds = quantity(block.timestamp);
+      // Only from the transaction's own block, and seconds a date can hold.
+      if (hash(block.hash) === hash(receipt.blockHash) && seconds <= 8.64e12) {
+        time = seconds;
+      }
+    } catch {}
     return {
       succeeded: lower(receipt.status) === "0x1",
       block: quantity(receipt.blockNumber),
@@ -1016,7 +1021,8 @@ export async function readChain(proof, options) {
   };
   const both = url =>
     Promise.all([read(url, inputs.requestTx), read(url, inputs.fulfilTx)]);
-  const own = rpc !== undefined;
+  // null is no endpoint. Anything else, an empty string included, is yours.
+  const own = rpc !== undefined && rpc !== null;
   const reads = [];
   const absent = [];
   const errors = [];
@@ -1091,7 +1097,11 @@ function arrayAt(words, base, i) {
   );
 }
 
-const when = seconds => new Date(seconds * 1000).toISOString();
+/** ", at <time>" for a label, or nothing when no endpoint gave the block's time. */
+const when = seconds =>
+  Number.isFinite(seconds)
+    ? `, at ${new Date(seconds * 1000).toISOString()}`
+    : "";
 
 /**
  * The onchain checks, from what readChain found. Every label starts with
@@ -1100,17 +1110,22 @@ const when = seconds => new Date(seconds * 1000).toISOString();
 function checkChain(proof, record, check, provider, requestId) {
   const source = `Random value source: ${show(provider)}${requestId ? ` request ${show(requestId)}` : ""}`;
   const inputs = chainInputs(proof);
-  if (inputs.missing) {
-    // A Pyth draw always has its two transactions. Any other source is one
-    // this script doesn't know, so it can only say so.
+  // Draws get their random value from Pyth, or from test randomness, which
+  // verifyProof notes before it gets here. Any other source is one this
+  // script can't check, and a Pyth draw always has its two transactions.
+  if (provider !== "pyth") {
     check(
-      provider === "pyth" ? false : null,
-      provider === "pyth"
-        ? "Onchain: the proof names its transactions"
-        : source,
-      provider === "pyth"
-        ? "the proof says its random value came from Pyth, but names no chain transactions"
-        : "the proof names no chain transactions, so nothing was checked onchain"
+      false,
+      source,
+      "this script only knows pyth and mock, so the random value can't be checked"
+    );
+    return;
+  }
+  if (inputs.missing) {
+    check(
+      false,
+      "Onchain: the proof names its transactions",
+      "the proof says its random value came from Pyth, but names no chain transactions"
     );
     return;
   }
@@ -1147,31 +1162,41 @@ function checkChain(proof, record, check, provider, requestId) {
   const errors = list(record.errors);
   const absent = list(record.absent);
   const own = record.own === true;
-  if (absent.length > 0) {
-    // An endpoint that answered and has no such transaction is evidence,
-    // whatever another one says. One that couldn't be reached isn't.
+  // An endpoint that answered and has no such transaction is evidence
+  // against the proof, unless two others report it: public endpoints drop
+  // old history, so an old draw is missing from some of them.
+  if (absent.length > 0 && record.reads.length < 2) {
     const have = record.reads.map(r => show(r.source)).join(" and ");
     check(
       false,
       `Onchain: the proof's transactions are on ${chain.name}`,
-      `${absent.join(". ")}${have ? `, though ${have} reported them` : ""}. If the draw only just ran, an endpoint can be a moment behind, so run this again`
+      `${absent.join(". ")}${have ? `, and only ${have} reported them` : ""}. Public endpoints drop old history, so for an old draw pass --rpc with an endpoint that keeps it`
     );
     return;
   }
   if (record.reads.length === 0) {
+    // Nothing was read. An endpoint you asked for by name has to answer.
     check(
-      null,
-      source,
+      own ? false : null,
+      own ? "Onchain: your endpoint answered" : source,
       own
-        ? `your endpoint didn't answer, so the onchain record wasn't checked (${errors.join(". ")})`
+        ? errors.join(". ") || "it reported nothing"
         : `no ${chain.name} endpoint answered, so the onchain record wasn't checked (${errors.join(". ") || "none tried"}). Pass --rpc with an endpoint of your own`
     );
     return;
   }
   const [first, second] = record.reads;
-  const same = (a, b) =>
-    JSON.stringify([a.request, a.reveal]) ===
-    JSON.stringify([b.request, b.reveal]);
+  // Everything but the block's time, which an endpoint can be without.
+  const facts = r =>
+    JSON.stringify(
+      [r.request, r.reveal].map(tx => [
+        tx.succeeded,
+        tx.block,
+        tx.blockHash,
+        tx.logs,
+      ])
+    );
+  const same = (a, b) => facts(a) === facts(b);
   if (second && !same(first, second)) {
     check(
       false,
@@ -1193,6 +1218,13 @@ function checkChain(proof, record, check, provider, requestId) {
         ? "the endpoint you passed"
         : "no second endpoint answered to compare it with, so the checks below rest on this one"
   );
+  if (absent.length > 0) {
+    check(
+      null,
+      "Onchain: another endpoint has dropped this draw's history",
+      `${absent.join(". ")}. The two above have it`
+    );
+  }
 
   const { request, reveal } = first;
   const { entrantList, prizeTable } = proof;
@@ -1224,7 +1256,7 @@ function checkChain(proof, record, check, provider, requestId) {
       : `${name} is ${got} onchain`;
 
   const requested = find(request, REQUESTED_TOPICS);
-  const lockLabel = `Onchain: the contract recorded the list's root in block ${request.block.toLocaleString("en-US")}, at ${when(request.time)}`;
+  const lockLabel = `Onchain: the contract recorded the list's root in block ${request.block.toLocaleString("en-US")}${when(first.request.time ?? second?.request.time)}`;
   if (!request.succeeded || !requested) {
     check(
       false,
@@ -1286,7 +1318,7 @@ function checkChain(proof, record, check, provider, requestId) {
   );
 
   const fulfilled = find(reveal, [FULFILLED_TOPIC]);
-  const revealLabel = `Onchain: Pyth Entropy delivered the random value in block ${reveal.block.toLocaleString("en-US")}, at ${when(reveal.time)}`;
+  const revealLabel = `Onchain: Pyth Entropy delivered the random value in block ${reveal.block.toLocaleString("en-US")}${when(first.reveal.time ?? second?.reveal.time)}`;
   if (!reveal.succeeded || !fulfilled) {
     check(
       false,
@@ -1457,10 +1489,11 @@ async function main() {
     console.log(`${mark} ${label}${detail ? `\n    ${detail}` : ""}`);
   }
   const failed = checks.filter(c => c.ok === false).length;
+  const notes = checks.filter(c => c.ok === null).length;
   console.log(
     failed
       ? `\n${failed} check${failed === 1 ? "" : "s"} failed.`
-      : "\nEvery result follows from the inputs."
+      : `\nEvery result follows from the inputs.${notes ? ` Read the ${notes === 1 ? "i line" : `${notes} i lines`} above for what this run couldn't settle.` : ""}`
   );
   process.exit(failed ? 1 : 0);
 }

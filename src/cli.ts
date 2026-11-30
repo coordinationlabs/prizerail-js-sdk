@@ -10,11 +10,11 @@ const USAGE = `prizerail ${VERSION}
 Usage:
   prizerail verify <proof.json link or file> [entrants link or file] [--rpc <your Base endpoint>]
   prizerail verify <campaign slug> <drawing id> [--site https://www.prizerail.com] [--rpc <your Base endpoint>]
-  prizerail check <campaign slug> [--draw] [--site https://www.prizerail.com] [--rpc <your Base endpoint>]
+  prizerail check <campaign slug> [--draw] [--site https://www.prizerail.com] [--rpc <your Base Sepolia endpoint>]
 
 verify checks a draw from its public proof: the locked entrant list, the
 random value, every winner and prize, and the draw's record on Base, read
-from public endpoints or from --rpc. Exits 0 when every check passes, 1 when
+from public endpoints or from --rpc (Base Sepolia for a sandbox draw). Exits 0 when every check passes, 1 when
 one fails, and 2 when the proof can't be read.
 
 check reads a campaign with PRIZERAIL_API_KEY and checks the integration:
@@ -31,10 +31,11 @@ function printChecks(checks: Check[], passed: string) {
     console.log(`${mark} ${label}${detail ? `\n    ${detail}` : ""}`);
   }
   const failed = checks.filter(c => c.ok === false).length;
+  const notes = checks.filter(c => c.ok === null).length;
   console.log(
     failed
       ? `\n${failed} check${failed === 1 ? "" : "s"} failed.`
-      : `\n${passed}`
+      : `\n${passed}${notes ? ` Read the ${notes === 1 ? "i line" : `${notes} i lines`} above for what this run couldn't settle.` : ""}`
   );
   return failed ? 1 : 0;
 }

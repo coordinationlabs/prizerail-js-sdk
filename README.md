@@ -140,7 +140,7 @@ result.checks // [{ ok, label, detail }]
 wasEntered(entrantId, result.entrants!) // { index, entries } or null
 ```
 
-With a client, `campaign.drawings.verify(id)` does the same. The checks are the public [verify script](https://docs.prizerail.com/verification/verify-a-draw), shipped unchanged: the entrant list's Merkle root, the random value, each winner and prize, and the draw's record on Base. For that last part it reads the draw's two transactions from public Base endpoints that need no key, and two of them have to agree. An endpoint that answers and has no such transaction fails the draw. Pass `rpc` to use an endpoint of your own: `verifyDraw(url, { rpc })`, or `--rpc` on the command line. If no endpoint answers, the other checks still run and a note (`ok: null`) says the onchain record wasn't checked.
+With a client, `campaign.drawings.verify(id)` does the same. The checks are the public [verify script](https://docs.prizerail.com/verification/verify-a-draw), shipped unchanged: the entrant list's Merkle root, the random value, each winner and prize, and the draw's record on Base. For that last part it reads the draw's two transactions from public Base endpoints that need no key, and two of them have to agree. If only one answers, a note says nothing was compared with it. An endpoint that answers and has no such transaction fails the draw, unless two others report it, since public endpoints drop old history. Pass `rpc` to use an endpoint of your own: `verifyDraw(url, { rpc })`, or `--rpc` on the command line. Your endpoint is the only one asked, and the draw fails if it doesn't answer. If no public endpoint answers, the other checks still run and a note (`ok: null`) says the onchain record wasn't checked.
 
 From the command line:
 

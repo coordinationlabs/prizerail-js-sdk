@@ -16,8 +16,8 @@ export type ChainTransaction = {
   succeeded: boolean;
   block: number;
   blockHash: string;
-  /** The block's time, in seconds. */
-  time: number;
+  /** The block's time, in seconds. Null when the endpoint has dropped the block. */
+  time: number | null;
   logs: { address: string; topics: string[]; data: string }[];
 };
 /**
@@ -30,7 +30,7 @@ export type ChainRecord = {
     request: ChainTransaction;
     reveal: ChainTransaction;
   }[];
-  /** Endpoints that answered and have no such transaction. Any one fails the draw. */
+  /** Endpoints that answered and have no such transaction. One fails the draw unless two others report it. */
   absent: string[];
   /** Endpoints that couldn't be read, as "host: reason". */
   errors: string[];
@@ -48,7 +48,8 @@ export function verifyProof(
 ): Check[];
 /**
  * Reads the proof's two transactions from public Base endpoints fixed in the
- * script, or from `rpc` alone when it's passed, an empty string included.
+ * script, or from `rpc` alone when it's passed, an empty string included
+ * (null is the same as leaving it out).
  * Undefined when the proof has nothing to look up, or names a contract the
  * script doesn't list. Never throws.
  */
@@ -57,7 +58,7 @@ export function readChain(
   options?: {
     fetch?: typeof fetch;
     timeoutMs?: number;
-    rpc?: string;
+    rpc?: string | null;
     /** How long to wait before asking an endpoint with no such transaction once more. Defaults to 3 seconds. */
     retryMs?: number;
   }
