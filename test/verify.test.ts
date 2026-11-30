@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { hashEntrant, verifyDraw, wasEntered } from "../src/index.js";
+import { hashEntrant, summary, verifyDraw, wasEntered } from "../src/index.js";
 import * as script from "../src/verify-draw.mjs";
 import {
   type EntrantRow,
@@ -429,5 +429,24 @@ describe("verifyProof with missing or malformed values", () => {
         .map(c => c.label);
       expect(labels).toContain("Entrant list loaded");
     }
+  });
+});
+
+describe("summary", () => {
+  const ok = { ok: true, label: "a" };
+  const bad = { ok: false, label: "b" };
+  const note = { ok: null, label: "c" };
+  it("counts the checks that passed, failed and noted", () => {
+    expect(summary([ok, ok, ok])).toBe(
+      "All 3 checks passed. Every result follows from the inputs."
+    );
+    expect(summary([ok])).toBe(
+      "1 check passed. Every result follows from the inputs."
+    );
+    expect(summary([ok, bad, bad, note])).toBe(
+      "2 of 3 checks failed. Read the note (i) for what this run couldn't settle."
+    );
+    expect(summary([ok, note, note])).toContain("Read the 2 notes (i)");
+    expect(summary([])).toBe("No checks ran.");
   });
 });

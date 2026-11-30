@@ -2,7 +2,12 @@
 import { existsSync } from "node:fs";
 import { checkCampaign } from "./check.js";
 import { Prizerail, VERSION } from "./client.js";
-import { type Check, type VerifyResult, verifyDraw } from "./verify.js";
+import {
+  type Check,
+  summary,
+  type VerifyResult,
+  verifyDraw,
+} from "./verify.js";
 import { show } from "./verify-draw.mjs";
 
 const USAGE = `prizerail ${VERSION}
@@ -46,7 +51,12 @@ function print(result: VerifyResult) {
   console.log(
     `\n${show(proof?.campaign?.name ?? "Unknown campaign")}, draw of ${show(proof?.drawing?.drawAt ?? "unknown date")} (${show(proof?.drawing?.id ?? "unknown drawing")})\n`
   );
-  return printChecks(checks, "Every result follows from the inputs.");
+  for (const { ok, label, detail } of checks) {
+    const mark = ok === true ? "✓" : ok === false ? "✗" : "i";
+    console.log(`${mark} ${label}${detail ? `\n    ${detail}` : ""}`);
+  }
+  console.log(`\n${summary(checks)}`);
+  return checks.some(c => c.ok === false) ? 1 : 0;
 }
 
 async function main(argv: string[]): Promise<number> {

@@ -1373,6 +1373,27 @@ function checkChain(proof, record, check, provider, requestId) {
 }
 
 /**
+ * One line on how a run went, with the counts: "All 16 checks passed.", or
+ * "2 of 16 checks failed.". Notes, the i lines, are counted apart, since
+ * they're neither a pass nor a failure.
+ */
+export function summary(checks) {
+  const list = Array.isArray(checks) ? checks : [];
+  const passed = list.filter(c => c?.ok === true).length;
+  const failed = list.filter(c => c?.ok === false).length;
+  const notes = list.filter(c => c?.ok === null).length;
+  const read = notes
+    ? ` Read the ${notes === 1 ? "note" : `${notes} notes`} (i) for what this run couldn't settle.`
+    : "";
+  if (failed) {
+    const total = passed + failed;
+    return `${failed} of ${total} check${total === 1 ? "" : "s"} failed.${read}`;
+  }
+  if (passed === 0) return `No checks ran.${read}`;
+  return `${passed === 1 ? "1 check" : `All ${passed} checks`} passed. Every result follows from the inputs.${read}`;
+}
+
+/**
  * Reads JSON from a link or a file. Links use `fetch` (the global one by
  * default) and give up after `timeoutMs`.
  */
@@ -1488,14 +1509,8 @@ async function main() {
     const mark = ok === true ? "✓" : ok === false ? "✗" : "i";
     console.log(`${mark} ${label}${detail ? `\n    ${detail}` : ""}`);
   }
-  const failed = checks.filter(c => c.ok === false).length;
-  const notes = checks.filter(c => c.ok === null).length;
-  console.log(
-    failed
-      ? `\n${failed} check${failed === 1 ? "" : "s"} failed.`
-      : `\nEvery result follows from the inputs.${notes ? ` Read the ${notes === 1 ? "i line" : `${notes} i lines`} above for what this run couldn't settle.` : ""}`
-  );
-  process.exit(failed ? 1 : 0);
+  console.log(`\n${summary(checks)}`);
+  process.exit(checks.some(c => c.ok === false) ? 1 : 0);
 }
 
 // Run main() only when called as a script, not when imported.

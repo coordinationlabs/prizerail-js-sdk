@@ -1,6 +1,6 @@
 {
   "name": "prizerail",
-  "version": "1.6.3",
+  "version": "1.7.0",
   "description": "The Prizerail SDK: send entries, read draws and verify them.",
   "license": "MIT",
   "homepage": "https://docs.prizerail.com",
