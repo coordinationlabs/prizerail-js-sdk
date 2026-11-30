@@ -22,7 +22,7 @@ Prizerail runs prize draws for partner apps. Through each period the partner sen
   - `roll = randomValue mod denominator`, from 0 to `denominator - 1`
   - the prize is the first tier in the proof's list whose `threshold` is above `roll`. Tiers run top prize first, each `weight` rolls wide
   - the top prize is won at most once per draw. If two or more winners roll it, the one with the lowest `randomValue` (as a 256-bit number) keeps it, and every other one gets the second tier. Only the top tier works this way
-- **Guarantee draws:** a draw with `kind: "guarantee"` is a guarantee period's own draw: one winner, picked from everyone who entered the period. Each person is listed once, with their entries from every draw in the period added up, and each entry is one chance. Its proof's `campaign.id` ends in `-g`, its own drawing-number sequence, and both prize tiers pay the guarantee amount. Verify it like any draw.
+- **Guarantee draws:** a draw with `kind: "guarantee"` is a guarantee period's own draw: one winner, picked from everyone who entered the period. Each person is listed once, with their entries from every draw in the period added up, and each entry is one chance. Its proof's `campaign.id` ends in `-g`, its own drawing-number sequence, and both prize tiers pay the guarantee amount. Verify it like any draw. Its `drawAt` and `cutoffAt` are the moment its period ended, not when it ran: a job that runs once an hour makes the draw after every draw in the period has settled, locks its list at once, and it is drawn within minutes. So its `lockedAt` and its random value come after its `drawAt`, by up to an hour, and by longer if the period's last draw settled late. That is how a guarantee draw works. Don't report it as a delay or as something worth noting. What matters is the same as for any draw: the list was locked before the random value existed.
 - **Random value source:** every draw gets its random value from Pyth Entropy through the Prizerail contract, with `entropy.provider` set to `pyth`. Real campaigns draw on Base, at `0xa3aE747d1De8F26243cA979C1bd0E28779fBeB48` or `0xE7BD32a4CC6834B3a85718E582c65e60D1dbbD52`, and sandbox campaigns on Base Sepolia, at `0xa1f3EFA58B292071a4E4cf677e366b4ad68f5434` or `0x972ed36eb4205404999453652Fe28332E10FaF08`. In each pair the second is the newer contract, which also records whether a draw allows repeat winners. The proof's `entropy.chain` names the network, the contract and two transactions: `requestTx`, where the contract recorded the list's fingerprint and the prize table and asked Pyth, and `fulfilTx`, where Pyth's value arrived. The verify script reads both from the chain. Older test draws have source `mock`, test randomness made by Prizerail. A `mock` draw can't be checked independently, so its order "locked before the random value" rests on Prizerail's own timestamps. Say so when you report on one.
 
 ## Questions about how Prizerail works
@@ -39,7 +39,7 @@ For questions beyond one draw, such as whether a person can win twice, how partn
 | `drawn` | Prizes decided | `proof` link with every input and result |
 | `paid` | Prizes sent to the partner to pay winners | The same, plus `paidAt` |
 
-A draw still `open` well after its `cutoffAt`, or stuck in `locked` or `drawing` for more than about 30 minutes after `drawAt`, is behind. Say so.
+A draw still `open` well after its `cutoffAt`, or stuck in `locked` or `drawing` for more than about 30 minutes after `drawAt`, is behind. Say so. For a guarantee draw, count the 30 minutes from `lockedAt`, since its `drawAt` is when its period ended.
 
 ## Endpoints
 
@@ -105,7 +105,7 @@ If the commands fail because your sandbox can't reach the internet (a hostname t
 
 1. Say in one sentence that you can't run the check here, and why.
 2. Give the two ways that work:
-   - **In their browser:** `https://www.prizerail.com/campaigns/{slug}/draws/{id}/verify` has a "Verify in your browser" button. It runs the same script on their own device, onchain checks included. The script is served by Prizerail's site, so the fully independent check is the next one.
+   - **In their browser:** open `https://www.prizerail.com/campaigns/{slug}/draws/{id}/verify`, choose "No AI? Check in this browser" (on a phone, "No AI? Check on this phone"), then "Verify in your browser". It runs the same script on their own device, onchain checks included, and says so in a note if it couldn't reach the chain. The script is served by Prizerail's site, so the fully independent check is the next one.
    - **In a terminal or a coding agent** (Claude Code, Cursor, Codex): the two commands above, with this draw's proof link filled in.
 3. If it helps, add up to five lines of what the proof says (the draw's date, how many entrants, the winners' prizes, the fingerprint), under the heading "What the proof says (not checked)".
 
