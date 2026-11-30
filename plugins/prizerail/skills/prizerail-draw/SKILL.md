@@ -52,7 +52,7 @@ Base `https://www.prizerail.com`. Public, with CORS `*`.
 | `GET /campaigns/{slug}/draws/{id}/entrants.json?page=1` | A locked draw's entrant list, hashed: `entrants[]` of `[index, keccak256(bytes(entrantId)), weight]` sorted by index, 20,000 a page, with `root`, `count`, `totalWeight`, `page`, `pages` and `next` |
 | `GET /verify/verify-draw.mjs` | The verify script (Node.js 18+, no dependencies) |
 
-Amounts are US cents: `amountCents: 1000` is $10. Times are ISO 8601 in UTC. Show them in the user's time zone if you know it, otherwise in UTC.
+Amounts are US cents: `amountCents: 1000` is $10. Times are ISO 8601 in UTC. Show them in the user's time zone if you know it, otherwise in UTC. Always write the UTC offset next to a local time, as in `8:15 AM (UTC-7)`. A zone's name alone, such as "Pacific", doesn't say which offset you used, and two readers will assume different ones.
 
 An unknown campaign returns `404 {"error": "No such campaign."}`, and a draw that isn't drawn yet returns `404` for its proof.
 
@@ -96,6 +96,14 @@ The script is short and readable. Read it first if the user wants to know what i
 The contract and Pyth addresses are fixed in the script, so a proof can't name its own. The endpoints are public and need no key. If one of them answers that it has no such transaction, the draw fails, unless two others report it: public endpoints drop old history, so an old draw can be missing from one. If only one answers at all, an `i` line says nothing was compared with it. An endpoint passed with `--rpc` has to answer, or the draw fails. To use another, add `--rpc https://your-base-endpoint`.
 
 It prints `✓` for a check that passes, `✗` for one that fails, and `i` for information the math can't settle (such as a test draw's random value, or a chain it couldn't reach). It exits 0 only if nothing failed. Report each `✗` and `i` line to the user as printed. If an `i` line says the onchain record wasn't checked, say the draw's math checked out and the onchain record didn't get checked. Don't call that draw fully verified.
+
+**How long the answer should be.** Lead with the answer in one sentence: whether any check failed, and whether the onchain record was checked. Then write two or three short paragraphs:
+
+- what the draw was: its date, how many entrants, the winners and their prizes
+- what the script found, with every `✗` and `i` line quoted as printed, and for the onchain record the two endpoints it read and how many blocks before the random value the list was recorded
+- what a proof can't show: whether the right people were on the list, which is the partner's own record
+
+Don't list the `✓` lines one by one, repeat every hash, or paste the whole output, unless the user asks for it. A one-line verdict is too little and a page is too much.
 
 To cross-check with a library instead, viem's `keccak256(encodeAbiParameters(...))` with the types above gives the same values.
 
