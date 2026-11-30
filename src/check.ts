@@ -22,6 +22,8 @@ export type CheckResult = {
 export type CheckOptions = {
   /** Sandbox only: draw the open drawing now and verify it. */
   draw?: boolean;
+  /** With `draw`: a Base Sepolia endpoint of your own for the onchain checks. */
+  rpc?: string;
   /** Entrants to read from the open drawing before judging their ids. */
   sample?: number;
   /** For tests: the clock. */
@@ -526,7 +528,7 @@ async function checkRest(
   }
   let result: VerifyResult;
   try {
-    result = await campaign.drawings.verify(drawing.id);
+    result = await campaign.drawings.verify(drawing.id, { rpc: options.rpc });
   } catch (error) {
     // The entrant list is read page by page with no retries, so a blip
     // here is reported with the draw kept, not thrown over it. A bug is

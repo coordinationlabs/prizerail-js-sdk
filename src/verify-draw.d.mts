@@ -49,11 +49,18 @@ export function verifyProof(
 /**
  * Reads the proof's two transactions from public Base endpoints fixed in the
  * script, or from `rpc` alone when it's passed, an empty string included.
- * Undefined when the proof has nothing to look up. Never throws.
+ * Undefined when the proof has nothing to look up, or names a contract the
+ * script doesn't list. Never throws.
  */
 export function readChain(
   proof: unknown,
-  options?: { fetch?: typeof fetch; timeoutMs?: number; rpc?: string }
+  options?: {
+    fetch?: typeof fetch;
+    timeoutMs?: number;
+    rpc?: string;
+    /** How long to wait before asking an endpoint with no such transaction once more. Defaults to 3 seconds. */
+    retryMs?: number;
+  }
 ): Promise<ChainRecord | undefined>;
 export function readEntrants(
   source: string,

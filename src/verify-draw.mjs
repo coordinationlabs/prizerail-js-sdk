@@ -628,7 +628,7 @@ export function verifyProof(proof, entrants, chain) {
       check(
         false,
         "Onchain: the record is readable",
-        error instanceof Error ? error.message : String(error)
+        show(error instanceof Error ? error.message : error)
       );
     }
   }
@@ -935,15 +935,22 @@ function chainInputs(proof) {
  * the proof. Returns undefined when the proof has nothing to look up, and
  * never throws: an endpoint that fails is listed in `errors`, and one that
  * answers but has no such transaction in `absent`, which fails the draw.
- * `options` can carry the `fetch` to use and a per-request `timeoutMs`.
+ * `options` can carry the `fetch` to use and a per-request `timeoutMs`. An
+ * endpoint that has no such transaction is asked once more after `retryMs`
+ * (3 seconds by default), since one can be a moment behind a draw that only
+ * just ran.
  */
-export async function readChain(
-  proof,
-  { fetch = globalThis.fetch, timeoutMs = 10_000, rpc } = {}
-) {
+export async function readChain(proof, options) {
+  const {
+    fetch = globalThis.fetch,
+    timeoutMs = 10_000,
+    retryMs = 3000,
+    rpc,
+  } = isObject(options) ? options : {};
   if (!isObject(proof) || proof.entropy?.provider === "mock") return undefined;
   const inputs = chainInputs(proof);
-  if (!inputs.chain) return undefined;
+  // Nothing an unlisted contract logged counts, so there's nothing to read.
+  if (!inputs.chain?.contracts.includes(inputs.contract)) return undefined;
   const call = async (url, method, params) => {
     const response = await fetch(url, {
       method: "POST",
@@ -962,25 +969,44 @@ export async function readChain(
     if (typeof value !== "string") throw new Error("a malformed answer");
     return value.toLowerCase();
   };
+  // A JSON-RPC quantity as a number, or a hash as it should be.
+  const quantity = value => {
+    const hex = lower(value);
+    const n = /^0x[0-9a-f]{1,13}$/.test(hex) ? Number(BigInt(hex)) : -1;
+    if (!Number.isSafeInteger(n) || n < 0)
+      throw new Error("a malformed answer");
+    return n;
+  };
+  const hash = value => {
+    const hex = lower(value);
+    if (!HASH.test(hex)) throw new Error("a malformed answer");
+    return hex;
+  };
   // One transaction as an endpoint reports it, or null if it has none.
-  const read = async (url, hash) => {
-    const receipt = await call(url, "eth_getTransactionReceipt", [hash]);
+  const read = async (url, tx) => {
+    const receipt = await call(url, "eth_getTransactionReceipt", [tx]);
     if (receipt === null) return null;
     if (!isObject(receipt) || !Array.isArray(receipt.logs)) {
       throw new Error("a malformed answer");
+    }
+    if (hash(receipt.transactionHash) !== tx) {
+      throw new Error("a different transaction from the one asked for");
     }
     const block = await call(url, "eth_getBlockByNumber", [
       lower(receipt.blockNumber),
       false,
     ]);
-    if (!isObject(block) || lower(block.hash) !== lower(receipt.blockHash)) {
+    if (!isObject(block) || hash(block.hash) !== hash(receipt.blockHash)) {
       throw new Error("a block that doesn't match its transaction");
     }
+    const time = quantity(block.timestamp);
+    // Seconds that a date can hold.
+    if (time > 8.64e12) throw new Error("a malformed answer");
     return {
       succeeded: lower(receipt.status) === "0x1",
-      block: Number(BigInt(lower(receipt.blockNumber))),
-      blockHash: lower(receipt.blockHash),
-      time: Number(BigInt(lower(block.timestamp))),
+      block: quantity(receipt.blockNumber),
+      blockHash: hash(receipt.blockHash),
+      time,
       logs: receipt.logs.map(log => ({
         address: lower(log.address),
         topics: log.topics.map(lower),
@@ -988,6 +1014,8 @@ export async function readChain(
       })),
     };
   };
+  const both = url =>
+    Promise.all([read(url, inputs.requestTx), read(url, inputs.fulfilTx)]);
   const own = rpc !== undefined;
   const reads = [];
   const absent = [];
@@ -998,14 +1026,15 @@ export async function readChain(
     try {
       host = new URL(url).host;
       if (!/^https?:\/\//.test(url)) throw new Error("not an http link");
-      const id = Number(BigInt(lower(await call(url, "eth_chainId", []))));
+      const id = quantity(await call(url, "eth_chainId", []));
       if (id !== inputs.chain.chainId) {
         throw new Error(`serves chain ${id}, not ${inputs.chain.name}`);
       }
-      const [request, reveal] = await Promise.all([
-        read(url, inputs.requestTx),
-        read(url, inputs.fulfilTx),
-      ]);
+      let [request, reveal] = await both(url);
+      if (request === null || reveal === null) {
+        await new Promise(resolve => setTimeout(resolve, retryMs));
+        [request, reveal] = await both(url);
+      }
       if (request === null || reveal === null) {
         absent.push(
           `${host} has no ${request === null ? "request" : "reveal"} transaction with the proof's hash`
@@ -1015,7 +1044,7 @@ export async function readChain(
       reads.push({ source: host, request, reveal });
     } catch (error) {
       errors.push(
-        `${host}: ${error instanceof Error ? error.message : String(error)}`
+        `${host}: ${show(error instanceof Error ? error.message : error)}`
       );
     }
   }
@@ -1090,6 +1119,22 @@ function checkChain(proof, record, check, provider, requestId) {
     return;
   }
   const { chain, contract, sequence } = inputs;
+  // Before anything is read: a contract this script doesn't list fails with
+  // or without a network, and nothing it logged counts.
+  const known = chain.contracts.includes(contract);
+  check(
+    known,
+    `Onchain: the draw ran on Prizerail's ${chain.name} contract, ${contract}`,
+    known ? undefined : "this script doesn't list that contract"
+  );
+  if (!known) return;
+  if (chain.test) {
+    check(
+      null,
+      `Onchain: ${chain.name} is a test network`,
+      "so this is a test draw, not a real campaign's"
+    );
+  }
   if (!isObject(record) || !Array.isArray(record.reads)) {
     check(
       null,
@@ -1148,21 +1193,6 @@ function checkChain(proof, record, check, provider, requestId) {
         ? "the endpoint you passed"
         : "no second endpoint answered to compare it with, so the checks below rest on this one"
   );
-  const known = chain.contracts.includes(contract);
-  check(
-    known,
-    `Onchain: the draw ran on Prizerail's ${chain.name} contract, ${contract}`,
-    known ? undefined : "this script doesn't list that contract"
-  );
-  // Nothing an unlisted contract logged counts.
-  if (!known) return;
-  if (chain.test) {
-    check(
-      null,
-      `Onchain: ${chain.name} is a test network`,
-      "so this is a test draw, not a real campaign's"
-    );
-  }
 
   const { request, reveal } = first;
   const { entrantList, prizeTable } = proof;
@@ -1291,14 +1321,18 @@ function checkChain(proof, record, check, provider, requestId) {
   );
 
   const paid = arrayAt(answered, 0, 3);
+  // Slot by slot, so a result listed twice can't stand in for another.
+  const byPosition = new Map(proof.results.map(r => [r.position, r]));
   const prizesOk =
     paid.length === proof.results.length &&
-    proof.results.every(
-      r =>
-        Number.isInteger(r.position) &&
+    paid.every((amount, position) => {
+      const r = byPosition.get(position);
+      return (
+        r !== undefined &&
         Number.isInteger(r.amountCents) &&
-        paid[r.position] === BigInt(r.amountCents) * UNITS_PER_CENT
-    );
+        amount === BigInt(r.amountCents) * UNITS_PER_CENT
+      );
+    });
   check(
     prizesOk,
     `Onchain: the contract worked out the same ${paid.length === 1 ? "prize" : `${paid.length.toLocaleString("en-US")} prizes`}`,

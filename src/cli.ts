@@ -10,7 +10,7 @@ const USAGE = `prizerail ${VERSION}
 Usage:
   prizerail verify <proof.json link or file> [entrants link or file] [--rpc <your Base endpoint>]
   prizerail verify <campaign slug> <drawing id> [--site https://www.prizerail.com] [--rpc <your Base endpoint>]
-  prizerail check <campaign slug> [--draw] [--site https://www.prizerail.com]
+  prizerail check <campaign slug> [--draw] [--site https://www.prizerail.com] [--rpc <your Base endpoint>]
 
 verify checks a draw from its public proof: the locked entrant list, the
 random value, every winner and prize, and the draw's record on Base, read
@@ -58,11 +58,9 @@ async function main(argv: string[]): Promise<number> {
   }
   const rpcAt = args.indexOf("--rpc");
   const rpc = rpcAt === -1 ? undefined : args.splice(rpcAt, 2)[1];
-  // Only verify reads the chain, and only from a link.
-  if (
-    rpcAt !== -1 &&
-    (args[0] !== "verify" || !/^https?:\/\//.test(rpc ?? ""))
-  ) {
+  // The endpoint has to be a link. verify reads the chain, and so does
+  // check --draw, which verifies the draw it just ran.
+  if (rpcAt !== -1 && !/^https?:\/\//.test(rpc ?? "")) {
     console.log(USAGE);
     return 2;
   }
@@ -82,7 +80,7 @@ async function main(argv: string[]): Promise<number> {
     }
     const campaign = new Prizerail({ siteUrl: site, apiKey }).campaign(a);
     console.log(`\nChecking ${a} at ${campaign.prizerail.siteUrl}\n`);
-    const result = await checkCampaign(campaign, { draw });
+    const result = await checkCampaign(campaign, { draw, rpc });
     return printChecks(
       result.checks,
       draw

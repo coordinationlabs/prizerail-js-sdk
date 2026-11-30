@@ -216,7 +216,7 @@ describe("verifyDraw", () => {
       provider: "pyth",
       chain: {
         network: "base",
-        contract: `0x${"a3".repeat(20)}`,
+        contract: "0xa3aE747d1De8F26243cA979C1bd0E28779fBeB48",
         requestTx: `0x${"11".repeat(32)}`,
         fulfilTx: `0x${"22".repeat(32)}`,
         sequenceNumber: "7",
