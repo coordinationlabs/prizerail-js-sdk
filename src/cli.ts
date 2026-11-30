@@ -58,7 +58,11 @@ async function main(argv: string[]): Promise<number> {
   }
   const rpcAt = args.indexOf("--rpc");
   const rpc = rpcAt === -1 ? undefined : args.splice(rpcAt, 2)[1];
-  if (rpcAt !== -1 && !rpc) {
+  // Only verify reads the chain, and only from a link.
+  if (
+    rpcAt !== -1 &&
+    (args[0] !== "verify" || !/^https?:\/\//.test(rpc ?? ""))
+  ) {
     console.log(USAGE);
     return 2;
   }

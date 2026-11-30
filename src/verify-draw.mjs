@@ -55,7 +55,8 @@
  * delivered the random value in a later block, and that the contract worked
  * out the same prizes. The contract and Pyth addresses are fixed in this
  * file, so a proof can't name its own. Two endpoints are read and have to
- * agree. To use an endpoint of your own instead:
+ * agree, and one that has no such transaction fails the draw. To use an
+ * endpoint of your own instead:
  *
  *   node verify-draw.mjs <proof.json> --rpc https://your-base-endpoint
  *
@@ -845,7 +846,11 @@ const CHAINS = {
   base: {
     name: "Base",
     chainId: 8453,
-    contracts: ["0xa3ae747d1de8f26243ca979c1bd0e28779fbeb48"],
+    contracts: [
+      "0xa3ae747d1de8f26243ca979c1bd0e28779fbeb48",
+      // Also records whether a draw allows repeat winners.
+      "0xe7bd32a4cc6834b3a85718e582c65e60d1dbbd52",
+    ],
     entropy: "0x6e7d74fa7d5c90fef9f0512987605a6d546181bb",
     rpcs: [
       "https://mainnet.base.org",
@@ -858,10 +863,12 @@ const CHAINS = {
   "base-sepolia": {
     name: "Base Sepolia",
     chainId: 84532,
-    // A test network: draws on it are test draws, and earlier test
-    // contracts aren't listed, so an unknown one is a note, not a failure.
+    // A test network: a draw on it is a test draw, and a note says so.
     test: true,
-    contracts: ["0xa1f3efa58b292071a4e4cf677e366b4ad68f5434"],
+    contracts: [
+      "0xa1f3efa58b292071a4e4cf677e366b4ad68f5434",
+      "0x972ed36eb4205404999453652fe28332e10faf08",
+    ],
     entropy: "0x41c9e39574f40ad34c79f1c99b66a45efb830d4c",
     rpcs: [
       "https://sepolia.base.org",
@@ -926,7 +933,8 @@ function chainInputs(proof) {
  * transactions as up to two endpoints report them. Only the endpoints fixed
  * in this file are asked, or `rpc` if you pass your own, never a link from
  * the proof. Returns undefined when the proof has nothing to look up, and
- * never throws: an endpoint that fails is listed in `errors`.
+ * never throws: an endpoint that fails is listed in `errors`, and one that
+ * answers but has no such transaction in `absent`, which fails the draw.
  * `options` can carry the `fetch` to use and a per-request `timeoutMs`.
  */
 export async function readChain(
@@ -980,9 +988,11 @@ export async function readChain(
       })),
     };
   };
+  const own = rpc !== undefined;
   const reads = [];
+  const absent = [];
   const errors = [];
-  for (const url of rpc ? [rpc] : inputs.chain.rpcs) {
+  for (const url of own ? [rpc] : inputs.chain.rpcs) {
     if (reads.length === 2) break;
     let host = "your endpoint";
     try {
@@ -997,9 +1007,10 @@ export async function readChain(
         read(url, inputs.fulfilTx),
       ]);
       if (request === null || reveal === null) {
-        throw new Error(
-          `has no ${request === null ? "request" : "reveal"} transaction with the proof's hash`
+        absent.push(
+          `${host} has no ${request === null ? "request" : "reveal"} transaction with the proof's hash`
         );
+        continue;
       }
       reads.push({ source: host, request, reveal });
     } catch (error) {
@@ -1008,7 +1019,7 @@ export async function readChain(
       );
     }
   }
-  return { reads, errors };
+  return { reads, absent, errors, own };
 }
 
 /** An event's data as 32-byte words. */
@@ -1061,10 +1072,16 @@ function checkChain(proof, record, check, provider, requestId) {
   const source = `Random value source: ${show(provider)}${requestId ? ` request ${show(requestId)}` : ""}`;
   const inputs = chainInputs(proof);
   if (inputs.missing) {
+    // A Pyth draw always has its two transactions. Any other source is one
+    // this script doesn't know, so it can only say so.
     check(
-      null,
-      source,
-      "the proof names no chain transactions, so nothing was checked onchain"
+      provider === "pyth" ? false : null,
+      provider === "pyth"
+        ? "Onchain: the proof names its transactions"
+        : source,
+      provider === "pyth"
+        ? "the proof says its random value came from Pyth, but names no chain transactions"
+        : "the proof names no chain transactions, so nothing was checked onchain"
     );
     return;
   }
@@ -1081,18 +1098,27 @@ function checkChain(proof, record, check, provider, requestId) {
     );
     return;
   }
-  const errors = Array.isArray(record.errors) ? record.errors.map(show) : [];
-  if (record.reads.length === 0) {
-    // An endpoint that answered and has no such transaction is evidence.
-    // One that couldn't be reached isn't.
-    const absent = errors.some(e => e.includes("transaction with the proof"));
+  const list = value => (Array.isArray(value) ? value.map(show) : []);
+  const errors = list(record.errors);
+  const absent = list(record.absent);
+  const own = record.own === true;
+  if (absent.length > 0) {
+    // An endpoint that answered and has no such transaction is evidence,
+    // whatever another one says. One that couldn't be reached isn't.
+    const have = record.reads.map(r => show(r.source)).join(" and ");
     check(
-      absent ? false : null,
-      absent
-        ? `Onchain: the proof's transactions are on ${chain.name}`
-        : source,
-      absent
-        ? errors.join(". ")
+      false,
+      `Onchain: the proof's transactions are on ${chain.name}`,
+      `${absent.join(". ")}${have ? `, though ${have} reported them` : ""}. If the draw only just ran, an endpoint can be a moment behind, so run this again`
+    );
+    return;
+  }
+  if (record.reads.length === 0) {
+    check(
+      null,
+      source,
+      own
+        ? `your endpoint didn't answer, so the onchain record wasn't checked (${errors.join(". ")})`
         : `no ${chain.name} endpoint answered, so the onchain record wasn't checked (${errors.join(". ") || "none tried"}). Pass --rpc with an endpoint of your own`
     );
     return;
@@ -1109,21 +1135,34 @@ function checkChain(proof, record, check, provider, requestId) {
     );
     return;
   }
+  // One public endpoint with nothing to compare it with is a note. Your own
+  // endpoint is the one you chose to trust.
   check(
-    true,
+    second || own ? true : null,
     second
       ? `Onchain: record read from ${show(first.source)} and ${show(second.source)}, which agree`
       : `Onchain: record read from ${show(first.source)}`,
-    second ? undefined : "no second endpoint answered to compare it with"
+    second
+      ? undefined
+      : own
+        ? "the endpoint you passed"
+        : "no second endpoint answered to compare it with, so the checks below rest on this one"
   );
   const known = chain.contracts.includes(contract);
   check(
-    known ? true : chain.test ? null : false,
+    known,
     `Onchain: the draw ran on Prizerail's ${chain.name} contract, ${contract}`,
-    known
-      ? undefined
-      : `this script doesn't list that contract${chain.test ? ". Test contracts change, so check it yourself" : ""}`
+    known ? undefined : "this script doesn't list that contract"
   );
+  // Nothing an unlisted contract logged counts.
+  if (!known) return;
+  if (chain.test) {
+    check(
+      null,
+      `Onchain: ${chain.name} is a test network`,
+      "so this is a test draw, not a real campaign's"
+    );
+  }
 
   const { request, reveal } = first;
   const { entrantList, prizeTable } = proof;
@@ -1176,9 +1215,13 @@ function checkChain(proof, record, check, provider, requestId) {
       : `the root onchain is ${root}`,
     equal(wordAt(asked, 2), entrantList?.count, "the entrant count"),
     equal(wordAt(asked, 3), entrantList?.totalWeight, "the total weight"),
+    // The contract is asked for the slots a draw fills: every one asked
+    // for with repeat winners, and no more than there are entrants without.
     equal(
       wordAt(asked, 4),
-      entrantList?.winnersRequested,
+      repeat
+        ? entrantList?.winnersRequested
+        : Math.min(entrantList?.winnersRequested, entrantList?.count),
       "the number of winners"
     ),
     (repeats ? wordAt(asked, 5) === 1n : false) === repeat
@@ -1354,7 +1397,7 @@ async function main() {
   const flag = args.indexOf("--rpc");
   const rpc = flag === -1 ? undefined : args.splice(flag, 2)[1];
   const [source, list] = args;
-  if (!source || (flag !== -1 && !rpc)) {
+  if (!source || (flag !== -1 && !/^https?:\/\//.test(rpc ?? ""))) {
     console.log(
       "Usage: node verify-draw.mjs <proof.json file or link> [entrants.json file or link] [--rpc <your Base endpoint>]"
     );

@@ -22,7 +22,7 @@ export type ChainTransaction = {
 };
 /**
  * A draw's onchain record: its request and reveal transactions from up to
- * two endpoints, and each endpoint that failed, as "host: reason".
+ * two endpoints.
  */
 export type ChainRecord = {
   reads: {
@@ -30,7 +30,12 @@ export type ChainRecord = {
     request: ChainTransaction;
     reveal: ChainTransaction;
   }[];
+  /** Endpoints that answered and have no such transaction. Any one fails the draw. */
+  absent: string[];
+  /** Endpoints that couldn't be read, as "host: reason". */
   errors: string[];
+  /** True when the one endpoint asked was the caller's `rpc`. */
+  own: boolean;
 };
 /**
  * Checks a proof. Pass readChain's result as `chain` to check the onchain
@@ -43,8 +48,8 @@ export function verifyProof(
 ): Check[];
 /**
  * Reads the proof's two transactions from public Base endpoints fixed in the
- * script, or from `rpc`. Undefined when the proof has nothing to look up.
- * Never throws.
+ * script, or from `rpc` alone when it's passed, an empty string included.
+ * Undefined when the proof has nothing to look up. Never throws.
  */
 export function readChain(
   proof: unknown,

@@ -117,7 +117,8 @@ export async function verifyDraw(
   }
   // The draw's two transactions, from the endpoints fixed in the script. A
   // chain that can't be reached is a note in the checks, not a failure. Each
-  // endpoint gets 10 seconds at most, so a slow one doesn't hold the rest up.
+  // request gets 10 seconds at most, so a slow endpoint doesn't hold the
+  // rest up for long.
   const chain = await readChain(proof, {
     fetch: fetchImpl,
     timeoutMs: Math.min(timeoutMs, 10_000),

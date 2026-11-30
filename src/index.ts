@@ -27,6 +27,7 @@ export {
 } from "./errors.js";
 export type * from "./types.js";
 export {
+  type ChainRecord,
   type Check,
   type DrawProof,
   type EntrantRow,
