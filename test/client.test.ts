@@ -559,6 +559,20 @@ describe("entries.increment", () => {
     await expect(
       client(fetch).entries.increment([
         ...events,
+        { entrantId: "x", eventId: "ev-long", walletAddress: "w".repeat(129) },
+      ])
+    ).rejects.toThrow(
+      "walletAddress must be a string of 128 characters or fewer"
+    );
+    await expect(
+      client(fetch).entries.increment([
+        ...events,
+        { entrantId: "x", eventId: "ev-num", walletAddress: 42 as never },
+      ])
+    ).rejects.toThrow("walletAddress must be a string");
+    await expect(
+      client(fetch).entries.increment([
+        ...events,
         { entrantId: "x", eventId: "ev-w", weight: 2 } as never,
       ])
     ).rejects.toThrow("not the older weight");

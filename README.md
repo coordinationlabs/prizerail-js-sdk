@@ -38,6 +38,8 @@ const result = await campaign.entries.send(entries)
 // { drawing: { id, drawAt, cutoffAt }, sent, added, updated, unchanged, entrantCount, totalEntries, batches }
 ```
 
+A crypto app can add `walletAddress: user.wallet` to each entrant. Campaign pages show it shortened on the leaderboard and beside a win. It takes any chain's address, up to 128 characters, and is display only: Prizerail never pays to it. Keep `entrantId` a private id like the `hashEntrant` above, never the wallet itself.
+
 `entrantCount` and `totalEntries` are the drawing's own totals, so reconcile with those. `added`, `updated` and `unchanged` add up what each batch reported, and a batch that was stored before its response was lost comes back as `unchanged` on the retry.
 
 `send` takes any number of entries and sends them in requests of 1,000. It retries a `429`, a `5xx`, a timeout or a network error with a jittered, growing wait, and honors `Retry-After`.
