@@ -34,6 +34,7 @@ Rules that hold in both modes, and must be in the code and its comments:
 - **The same person must have the same entrant id for the whole campaign.** The guarantee draw adds up each person's entries by their id across a period. Never rotate the key mid-campaign, and never make an id per draw, per session or per device.
 - **Only eligible users are sent.** Who can enter is below.
 - **Nothing personal is sent.** No emails, usernames, names or raw user ids as entrant ids. `displayName` and `avatarUrl` are optional and public if that entrant wins, so send them only if the partner wants them shown.
+- **Crypto apps send `walletAddress`, not a wallet as the entrant id.** If the app knows each user's wallet, send it as `walletAddress` with every entrant by default. Campaign pages show it shortened (`0x1234…abcd`) on the leaderboard and beside a win, so people recognise themselves. Any chain's address is taken as sent, up to 128 characters, and it's display only: Prizerail never pays to it. The entrant id stays an HMAC or a random id. A wallet used as the entrant id would make every entrant's participation and entries public in the draw's files.
 
 ### Set mode gotchas
 

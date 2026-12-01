@@ -119,6 +119,8 @@ export type Winner = {
   winner: string;
   displayName: string | null;
   avatarUrl: string | null;
+  /** The wallet address the partner sent for them, to show. Never verified. */
+  walletAddress: string | null;
   /** The rest is set once the drawing settles. */
   randomValue?: string;
   roll?: number;
@@ -268,6 +270,12 @@ export type Entrant =
       displayName?: string;
       /** https, up to 2,048 characters. */
       avatarUrl?: string;
+      /**
+       * A wallet address to show for them on public pages, shortened, as sent:
+       * any chain, up to 128 characters. Display only, never used to pay them.
+       * Keep `entrantId` a private id, not this address.
+       */
+      walletAddress?: string;
     };
 
 /**
@@ -285,6 +293,12 @@ export type EntrantEvent = {
   displayName?: string;
   /** https, up to 2,048 characters. Replaces the stored one when the event is first counted. Empty keeps it. */
   avatarUrl?: string;
+  /**
+   * A wallet address to show for them, any chain, up to 128 characters.
+   * Replaces the stored one when the event is first counted. Empty keeps it.
+   * Display only, never used to pay them.
+   */
+  walletAddress?: string;
 };
 
 export type SendEntriesResponse = {
@@ -307,6 +321,7 @@ export type SentEntrant = {
   entries: number;
   displayName: string | null;
   avatarUrl: string | null;
+  walletAddress: string | null;
   /** Place in the locked list. Null until the cutoff. */
   position: number | null;
   receivedAt: string;
@@ -336,5 +351,7 @@ export type Guarantee = {
     entrants: number | null;
     winner: string | null;
     displayName: string | null;
+    /** The latest wallet address sent for the winner in the period. */
+    walletAddress: string | null;
   } | null;
 };

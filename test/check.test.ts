@@ -44,6 +44,7 @@ const entrant = (entrantId: string, entries = 1): SentEntrant => ({
   entries,
   displayName: null,
   avatarUrl: null,
+  walletAddress: null,
   position: null,
   receivedAt: "2026-10-28T00:00:00.000Z",
 });
