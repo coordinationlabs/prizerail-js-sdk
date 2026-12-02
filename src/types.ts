@@ -50,7 +50,12 @@ export type Campaign = {
   slug: string;
   name: string;
   status: CampaignStatus;
-  /** The public campaign page. */
+  /**
+   * The public campaign page. Optional for servers from before December 2,
+   * 2026. Read `page` there.
+   */
+  url?: string;
+  /** @deprecated The same link as `url`, under its first name. Read `url`. */
   page: string;
   schedule: {
     cadence: Cadence;
@@ -160,6 +165,11 @@ export type Drawing = {
    * it's settled. Optional for servers from before November 19, 2026.
    */
   url?: string | null;
+  /**
+   * The drawing's step-by-step check, like `.../draws/2026-11-22/verify`.
+   * Null until it's settled. Optional for servers from before December 2, 2026.
+   */
+  verifyUrl?: string | null;
   /** The drawing's proof.json. Null until it's settled. */
   proofUrl?: string | null;
   winnersExpected: number;

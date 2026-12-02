@@ -1,6 +1,6 @@
 {
   "name": "prizerail",
-  "version": "1.8.2",
+  "version": "1.9.0",
   "description": "Integrate Prizerail prize draws into an app, check an integration end to end, pay winners, and look up or verify draws.",
   "author": {
     "name": "Prizerail",
