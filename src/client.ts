@@ -21,7 +21,7 @@ import type {
 } from "./types.js";
 import { type DrawProof, type VerifyResult, verifyDraw } from "./verify.js";
 
-export const VERSION = "1.8.2";
+export const VERSION = "1.9.0";
 
 const badPage = (detail: string) =>
   new PrizerailError(0, "invalid_response", `Paging stopped: ${detail}.`);
@@ -367,9 +367,12 @@ export class CampaignClient {
   }
 
   /** Schedule, prize table with odds, guarantee, next drawing, terms. */
-  async get(): Promise<Campaign> {
-    return (await this.http.request<{ campaign: Campaign }>("GET", this.path()))
-      .campaign;
+  async get(): Promise<Campaign & { url: string }> {
+    const { campaign } = await this.http.request<{
+      campaign: Omit<Campaign, "url"> & { url?: string };
+    }>("GET", this.path());
+    // Older servers send the page only as `page`, so `url` is always set.
+    return { ...campaign, url: campaign.url ?? campaign.page };
   }
 }
 
