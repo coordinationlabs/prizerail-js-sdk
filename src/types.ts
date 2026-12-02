@@ -51,8 +51,8 @@ export type Campaign = {
   name: string;
   status: CampaignStatus;
   /**
-   * The public campaign page. Optional for servers from before December 2,
-   * 2026. Read `page` there.
+   * The public campaign page. Optional, since servers from before it shipped
+   * (see the API changelog) don't send it. Read `page` there.
    */
   url?: string;
   /** @deprecated The same link as `url`, under its first name. Read `url`. */
@@ -161,16 +161,18 @@ export type Drawing = {
   status: DrawingStatus;
   /**
    * The drawing's public page, by its date link, like
-   * `https://www.prizerail.com/campaigns/your-app/draws/2026-11-22`. Null until
-   * it's settled. Optional for servers from before November 19, 2026.
+   * `https://www.prizerail.com/campaigns/your-app/draws/2026-11-22`. Null
+   * until the draw has run, and always on a draft campaign. Optional for
+   * servers from before November 19, 2026.
    */
   url?: string | null;
   /**
    * The drawing's step-by-step check, like `.../draws/2026-11-22/verify`.
-   * Null until it's settled. Optional for servers from before December 2, 2026.
+   * Null whenever `url` is. Optional, since servers from before it shipped
+   * (see the API changelog) don't send it.
    */
   verifyUrl?: string | null;
-  /** The drawing's proof.json. Null until it's settled. */
+  /** The drawing's proof.json. Null whenever `url` is. */
   proofUrl?: string | null;
   winnersExpected: number;
   /** Whether one entrant can win several slots in this drawing. */
