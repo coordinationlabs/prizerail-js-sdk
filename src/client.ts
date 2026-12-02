@@ -368,8 +368,11 @@ export class CampaignClient {
 
   /** Schedule, prize table with odds, guarantee, next drawing, terms. */
   async get(): Promise<Campaign> {
-    return (await this.http.request<{ campaign: Campaign }>("GET", this.path()))
-      .campaign;
+    const { campaign } = await this.http.request<{
+      campaign: Omit<Campaign, "url"> & { url?: string };
+    }>("GET", this.path());
+    // Older servers send the page only as `page`, so `url` is always set.
+    return { ...campaign, url: campaign.url ?? campaign.page };
   }
 }
 

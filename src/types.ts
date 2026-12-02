@@ -51,10 +51,10 @@ export type Campaign = {
   name: string;
   status: CampaignStatus;
   /**
-   * The public campaign page. Optional, since servers from before it shipped
-   * (see the API changelog) don't send it. Read `page` there.
+   * The public campaign page. `campaign.get()` fills it from `page` for
+   * servers from before it shipped, so it's always set.
    */
-  url?: string;
+  url: string;
   /** @deprecated The same link as `url`, under its first name. Read `url`. */
   page: string;
   schedule: {

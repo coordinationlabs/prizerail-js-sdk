@@ -128,6 +128,16 @@ describe("requests", () => {
     expect(init.headers.authorization).toBe("Bearer pr_test");
   });
 
+  it("reads the campaign page as url, from page on an older server", async () => {
+    const page = "https://pr.test/campaigns/demo";
+    const older = scripted(json({ campaign: { slug: "demo", page } }));
+    expect(await client(older.fetch).get()).toMatchObject({ url: page, page });
+    const newer = scripted(
+      json({ campaign: { slug: "demo", url: page, page } })
+    );
+    expect(await client(newer.fetch).get()).toMatchObject({ url: page, page });
+  });
+
   it("throws the API's error code and does not retry a 4xx", async () => {
     const { fetch, calls } = scripted(
       json({ error: "not_found", detail: "No such campaign." }, 404)
