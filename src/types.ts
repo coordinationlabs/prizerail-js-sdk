@@ -52,9 +52,11 @@ export type Campaign = {
   status: CampaignStatus;
   /**
    * The public campaign page. `campaign.get()` fills it from `page` for
-   * servers from before it shipped, so it's always set.
+   * servers from before it shipped, so what it returns always has it.
+   * Optional here so a `Campaign` built by hand, like a test fixture, needn't
+   * change.
    */
-  url: string;
+  url?: string;
   /** @deprecated The same link as `url`, under its first name. Read `url`. */
   page: string;
   schedule: {
@@ -162,8 +164,8 @@ export type Drawing = {
   /**
    * The drawing's public page, by its date link, like
    * `https://www.prizerail.com/campaigns/your-app/draws/2026-11-22`. Null
-   * until the draw has run, and always on a draft campaign. Optional for
-   * servers from before November 19, 2026.
+   * until the drawing is settled, and always for a skipped drawing or a draft
+   * campaign. Optional for servers from before November 19, 2026.
    */
   url?: string | null;
   /**

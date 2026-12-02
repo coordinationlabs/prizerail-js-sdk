@@ -367,7 +367,7 @@ export class CampaignClient {
   }
 
   /** Schedule, prize table with odds, guarantee, next drawing, terms. */
-  async get(): Promise<Campaign> {
+  async get(): Promise<Campaign & { url: string }> {
     const { campaign } = await this.http.request<{
       campaign: Omit<Campaign, "url"> & { url?: string };
     }>("GET", this.path());
