@@ -187,7 +187,7 @@ const found = await campaign.drawings.entrant(drawingId, entrantId)
 
 A winner whose prizes in one draw add up to $1,000 or more shares their win before their prize is paid: a photo with their first name, or a post on X, through their own form. Prizerail holds the prize until it's approved. The app sends each such winner their link, so nobody has to be watching when a big prize lands.
 
-Each settled winner has `publicity`: `required`, `status` and `url`. It's on every winner of `campaign.drawings.get(drawingId)` (`winners[].publicity`), and for one user at the top level of `campaign.drawings.entrant(drawingId, entrantId)` (`null` if they didn't win).
+Each settled winner has `publicity`: `required`, `status`, `url` and `deadline`. It's on every winner of `campaign.drawings.get(drawingId)` (`winners[].publicity`), and for one user at the top level of `campaign.drawings.entrant(drawingId, entrantId)` (`null` if they didn't win).
 
 **Which drawings to check.** Not just the newest: a user can win at 14:00 and open the app after two more draws. A drawing with a prize still held stays `settled` instead of becoming `paid`, so walk `campaign.drawings.all({ status: "settled" })`, or keep the `drawingId` of each winner with `publicity.required` when their draw settles and look them up until `url` is `null`.
 
@@ -197,9 +197,9 @@ const found = await campaign.drawings.entrant(drawingId, entrantId)
 const p = found.publicity
 if (p?.required && p.url) {
   if (p.status === "awaiting") {
-    // "To get your prize, share your win here", with p.url
+    // "To get your prize, share your win here by {p.deadline}", with p.url
   } else if (p.status === "rejected") {
-    // "Something needs fixing. Open the same link and send it again", with p.url
+    // "Something needs fixing. Open the same link and send it again by {p.deadline}", with p.url
   } else if (p.status === "in_review") {
     // "Thanks, we're checking it", with p.url to see or change what they sent
   }
@@ -208,7 +208,9 @@ if (p?.required && p.url) {
 
 - **Keep the link on the server.** `url` is that winner's own form: anyone holding it can send a photo as them. Call these from the server like every call with the key. Before a drawing or its winners go to a browser, a shared cache or logs, remove `publicity` from every winner, and send a `url` only in a response to the signed-in user whose entrant id it belongs to.
 - Decide with `required`, not by comparing the amount to $1,000.
-- `url` turns `null` once their publicity is approved, or if their prize was closed. Stop prompting then.
+- **There is a deadline.** A winner has 14 days from when their draw settles to share their win, unless Prizerail set another length for the campaign. `deadline` is that moment as an ISO time, while `status` is `awaiting` or `rejected`. Show the date with the link, and remind them before it. The clock doesn't wait for the app to show the link.
+- **Past the deadline the prize is forfeited.** `status` becomes `forfeited`, `url` turns `null`, and the win's `forfeitedAt` is set on `winners[]`. A rejected try that wasn't sent again in time is forfeited too. Stop showing that user as a winner of that prize, and never pay it. The prize is drawn again in a new drawing with `kind` `"redraw"`, named by the win's `replacedBy`, and its winner gets their own link and deadline. So walk redraws like any other settled drawing. `replacedBy` is `null` when nobody was left to draw.
+- `url` turns `null` once their publicity is approved or forfeited, or if their prize was closed. Stop prompting then.
 - Showing the link from the app doesn't mark it as sent in the partner portal, and that's fine.
 - Docs: [Winner publicity](https://docs.prizerail.com/campaigns/winner-publicity).
 
@@ -221,4 +223,5 @@ if (p?.required && p.url) {
 - [ ] Set mode: cutoff margin and drawing pinning. Increment mode: `eventId` fixed when the event happens
 - [ ] `entries` sent every time it's used, a whole number from 1 to 4,294,967,295
 - [ ] Tests from section 7
+- [ ] If the app handles winners: a winner sees their `publicity.deadline` with their link, and a win with `forfeitedAt` set is no longer shown as won
 - [ ] If the app handles winners: each winner with `publicity.required` and a `url` gets their link from the server, in a response to them alone. No drawing or winner list sent to a browser, cache or log carries `publicity`
