@@ -10,7 +10,11 @@ export type DrawingStatus =
   | "paid"
   /** No entries by the cutoff, so closed without a draw. */
   | "skipped";
-export type DrawingKind = "regular" | "guarantee";
+export type DrawingKind =
+  | "regular"
+  | "guarantee"
+  /** One forfeited prize drawn again, after its winner missed the publicity deadline. */
+  | "redraw";
 export type PayoutKind =
   | "lump_sum"
   | "large_prize"
@@ -26,7 +30,9 @@ export type PayoutStatus =
   | "failed"
   | "held_manual"
   /** Waiting for the winner's publicity to be approved. */
-  | "held_publicity";
+  | "held_publicity"
+  /** Never sent: the winner missed the publicity deadline. The prize is drawn again. */
+  | "forfeited";
 export type GuaranteeStatus = "not_needed" | "drawn" | "skipped";
 
 export type PrizeTier = {
@@ -103,7 +109,9 @@ export type PublicityStatus =
   | "awaiting"
   | "in_review"
   | "approved"
-  | "rejected";
+  | "rejected"
+  /** The deadline passed with nothing sent, or with the last try rejected. */
+  | "forfeited";
 
 /**
  * Whether a winner must share their win before their prize is paid, where
@@ -116,9 +124,15 @@ export type WinnerPublicity = {
   status: PublicityStatus | null;
   /**
    * The winner's own publicity form, to show only to them, until it's
-   * approved or their prize is closed. Then null.
+   * approved, forfeited or their prize is closed. Then null.
    */
   url: string | null;
+  /**
+   * When the winner's time to share runs out, as an ISO time, while `status`
+   * is `awaiting` or `rejected`. Past it, the prize is forfeited and drawn
+   * again. Null otherwise. Absent from servers before it shipped.
+   */
+  deadline?: string | null;
 };
 
 export type Winner = {
@@ -135,6 +149,18 @@ export type Winner = {
   heldForManualPayout?: boolean;
   /** Set once the drawing settles. Absent from servers before it shipped. */
   publicity?: WinnerPublicity;
+  /**
+   * When the winner lost the prize for missing the publicity deadline, as an
+   * ISO time, or null. Never pay a winner whose `forfeitedAt` is set, even
+   * though `amountCents` still shows what they won. Absent from servers
+   * before it shipped.
+   */
+  forfeitedAt?: string | null;
+  /**
+   * The `id` of the redraw that draws a forfeited prize again. Null when the
+   * prize wasn't forfeited, and when nobody was left to draw.
+   */
+  replacedBy?: string | null;
 };
 
 export type Payout = {
@@ -157,6 +183,17 @@ export type Payout = {
 export type Drawing = {
   id: string;
   kind: DrawingKind;
+  /**
+   * On a redraw, the prize it draws again: the drawing that held it, which
+   * can itself be a redraw, and the forfeited winner's slot there. Null on
+   * every other kind. Absent from servers before it shipped.
+   */
+  redrawOf?: { drawingId: string; winnerPosition: number } | null;
+  /**
+   * The drawing's place among the campaign's drawings of its kind. A
+   * redraw's is its place among all the campaign's redraws, so match a
+   * redraw to its drawing with `redrawOf`, not by number.
+   */
   number: number | null;
   drawAt: string;
   cutoffAt: string;

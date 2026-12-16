@@ -116,6 +116,9 @@ export async function payDrawing(
   if (drawing.payoutMode === "direct_winner") return true;
   let finished = true;
   for (const w of drawing.winners) {
+    // Lost for a missed publicity deadline. Never paid, and its redraw is a
+    // drawing of its own, so there's nothing left to do for this win.
+    if (w.forfeitedAt) continue;
     // Not in your wallet yet: a held prize, or a transfer still on its way.
     if (transferFor(drawing, w.position)?.status !== "confirmed") {
       finished = false;
@@ -177,6 +180,7 @@ Schedule it every few minutes. There are no webhooks, so the job polls.
 - **Run one copy of the job at a time,** or rely on the unique constraint as the lock, as the code above does.
 - **Amounts are in cents.** Transfers are USDC on Base, to the wallet in the transfer's `to`. One cent is 10,000 USDC base units.
 - **Guarantee draws are drawings with `kind` `"guarantee"`.** Don't filter them out. They pay like any other draw: a guaranteed prize under the large-prize threshold arrives in a lump sum, and one at or above it arrives as one `large_prize` transfer, with no lump sum.
+- **Skip a forfeited win.** A win whose `forfeitedAt` is set lost its prize for a missed publicity deadline. Its transfer is `forfeited` and never confirms. Never pay it, and count it as done, as `payDrawing` does, or the drawing stays unfinished forever. The prize is drawn again in a drawing with `kind` `"redraw"`, which pays like any other draw.
 - **Skip `direct_winner` drawings,** as `payDrawing` does. Prizerail pays those winners, and their transfers never carry a winner's slot, so without the skip the drawing would stay unfinished forever.
 - **Winner publicity is separate.** A winner with `publicity.required` true and a `publicity.url` has to share their win before Prizerail releases the prize. Showing them that link is in the `prizerail-integrate` skill. This job only pays once the transfer confirms.
 
